@@ -1,0 +1,15 @@
+oop-llm-agent-framework/
+├── pyproject.toml
+├── README.md
+├── .gitignore
+├── docs/                   # Để trống hoặc tạo file nháp cho DeXuat.pdf, ClassDiagram
+├── data/                   # Dữ liệu mẫu nhỏ (config tools, weather/rate mock json)
+├── src/
+│   └── mini_agent/
+│       ├── __init__.py
+│       ├── __main__.py     # Hỗ trợ chạy: python -m mini_agent
+│       ├── models.py       # Các lớp dữ liệu lõi đầu tiên (Message, ToolCall...)
+│       └── main.py         # Chứa hàm main() và if __name__ == "__main__":
+└── tests/
+    ├── __init__.py
+    └── test_models.py      # Test đầu tiên kiểm tra khởi tạo, đóng gói, __repr__/__str__
