@@ -1,15 +1,52 @@
-oop-llm-agent-framework/
-├── pyproject.toml
-├── README.md
-├── .gitignore
-├── docs/                   # Để trống hoặc tạo file nháp cho DeXuat.pdf, ClassDiagram
-├── data/                   # Dữ liệu mẫu nhỏ (config tools, weather/rate mock json)
-├── src/
-│   └── mini_agent/
-│       ├── __init__.py
-│       ├── __main__.py     # Hỗ trợ chạy: python -m mini_agent
-│       ├── models.py       # Các lớp dữ liệu lõi đầu tiên (Message, ToolCall...)
-│       └── main.py         # Chứa hàm main() và if __name__ == "__main__":
-└── tests/
-    ├── __init__.py
-    └── test_models.py      # Test đầu tiên kiểm tra khởi tạo, đóng gói, __repr__/__str__
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mini-agent"
+version = "0.1.0"
+description = "Framework LLM agent nhỏ theo phong cách LangChain (đồ án OOP Python, đề tài 8)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.5",
+    "mypy>=1.10",
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+]
+
+[project.scripts]
+mini-agent = "mini_agent.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
