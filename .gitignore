@@ -11,3 +11,23 @@ htmlcov/
 *.egg-info/
 dist/
 build/
+
+# LaTeX build artifacts (giữ lại .tex và PDF đã biên dịch)
+docs/**/build/
+*.aux
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.synctex(busy)
+*.xdv
+*.bbl
+*.blg
+*.bcf
+*.run.xml
+*.nav
+*.snm
