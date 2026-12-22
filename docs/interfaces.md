@@ -5,6 +5,7 @@ rồi ghép ở T3 mà không phải sửa phần của nhau. Tài liệu chỉ 
 cách cài đặt do người phụ trách tự quyết.
 
 Trạng thái: **Đã chốt** (2026-12-22). Tóm tắt ở mục [Quyết định đã chốt](#quyết-định-đã-chốt).
+Riêng mục 7 (`Tracer`) mới bổ sung, **chờ PN và ĐH duyệt**.
 Muốn đổi một điểm nào thì mở PR sửa file này trước, rồi mới sửa mã.
 
 ## 0. Bố cục module
@@ -17,11 +18,12 @@ src/mini_agent/
   llm/             # KĐ: LLM (ABC), FakeLLM, OllamaLLM (Mốc 2)
   memory/          # KĐ: Memory (ABC), ConversationMemory, WindowMemory, LongTermMemory (Mốc 2)
   tools/           # PN
+  tracing.py       # PN: Tracer (Protocol), TraceEvent, ListTracer
   agent/           # ĐH
 ```
 
 Quy tắc phụ thuộc: `errors`, `mixins`, `messages` không import tầng nào.
-`llm`, `memory`, `tools` chỉ import các module dùng chung. Chỉ `agent` import các tầng khác.
+`llm`, `memory`, `tools`, `tracing` chỉ import các module dùng chung. Chỉ `agent` import các tầng khác.
 
 ## 1. `Message` (`messages.py`)
 
@@ -135,6 +137,25 @@ AgentError
   PN dùng lại cho `TraceEvent`.
 - `ReprMixin`: sinh `__repr__` từ các thuộc tính; dùng cho `FakeLLM` và `ConversationMemory`.
 
+## 7. `Tracer` (`tracing.py`)
+
+```
+class Tracer(Protocol):
+    def record(self, event: TraceEvent) -> None: ...
+```
+
+| Thành phần | Đề xuất |
+|---|---|
+| `TraceEvent` | `@dataclass(frozen=True)`, dùng `JsonMixin`: `kind: str` (`"llm"` hoặc `"tool"`), `name: str` (tên mô hình hoặc tool), `args: Mapping[str, Any]`, `result: str`, `started_at: float`, `duration: float` (giây) |
+| `args` | Sao chép phòng thủ và `field(hash=False)` như `ToolCall`; với lời gọi LLM thì để `{}` |
+| `ListTracer` | Giữ sự kiện trong bộ nhớ: `record(event)`, `events` (property, trả về bản sao). Không kế thừa `Tracer` |
+
+- `Agent` nhận `tracer: Tracer` qua constructor và gọi `record` sau mỗi lời gọi LLM và mỗi lần chạy tool.
+- Dùng `Protocol` thay vì ABC vì agent chỉ cần một khả năng (`record`), các cài đặt không có
+  mã chung. Lớp nào có `record` đúng chữ ký đều dùng được, kể cả tracer giả trong test.
+- Mốc 1 cần `Tracer`, `TraceEvent`, `ListTracer` (đề yêu cầu có `Protocol` ở Mốc 1).
+  Xuất vết ra file để Mốc 2.
+
 ## Luồng một bước
 
 ```
@@ -147,8 +168,8 @@ Agent (ĐH)                          LLM (KĐ)      Tools (PN)      Memory (KĐ)
   (tracer ghi lại từng bước: LLM call, tool, tham số, kết quả, thời gian)
 ```
 
-Agent chỉ thấy kiểu `LLM` và `Memory`; cài đặt cụ thể được truyền qua constructor, ví dụ
-`Agent(llm=FakeLLM([...]), memory=ConversationMemory(), ...)`.
+Agent chỉ thấy kiểu `LLM`, `Memory` và `Tracer`; cài đặt cụ thể được truyền qua constructor, ví dụ
+`Agent(llm=FakeLLM([...]), memory=ConversationMemory(), tracer=ListTracer(), ...)`.
 
 ## Quyết định đã chốt
 
@@ -161,9 +182,10 @@ Agent chỉ thấy kiểu `LLM` và `Memory`; cài đặt cụ thể được tr
 | 5 | Ai gọi `memory.add`? | Agent | KĐ + ĐH |
 | 6 | Tên và vị trí exception gốc | `errors.AgentError` | Cả nhóm |
 | 7 | Định dạng văn bản ReAct (`Thought` / `Action` / `Action Input` / `Final Answer`) | Như mục 2, kèm quy ước | ĐH |
+| 8 | Agent ghi vết qua kiểu nào? | `Tracer` (Protocol), như mục 7 (_chờ duyệt_) | PN + ĐH |
 
 ## Thứ tự PR
 
 1. `feat/core-types`: `errors.py`, `mixins.py`, `messages.py` kèm test. Merge trước để PN và ĐH dùng.
 2. `feat/llm-memory`: `LLM`, `FakeLLM`, `Memory`, `ConversationMemory`, `WindowMemory` kèm test.
-3. Song song sau PR 1: tầng tool (PN), tầng agent với `FakeLLM` (ĐH).
+3. Song song sau PR 1: tầng tool và `tracing.py` (PN), tầng agent với `FakeLLM` (ĐH).
