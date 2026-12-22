@@ -53,6 +53,6 @@ docs/             giao diện giữa các tầng, đề xuất
 
 | MSSV | Họ và tên | Phụ trách |
 |---|---|---|
-| _(cần điền)_ | _(cần điền)_ | Tầng LLM và bộ nhớ |
-| _(cần điền)_ | _(cần điền)_ | Tầng công cụ và ghi vết |
-| _(cần điền)_ | _(cần điền)_ | Tầng agent, chiến lược lập kế hoạch và điều phối |
+| 25122074 | Đào Minh Đăng Khoa | Tầng LLM và bộ nhớ |
+| 25122054 | Lê Nguyễn Phúc Nguyên | Tầng công cụ và ghi vết |
+| 25122069 | Nguyễn Đức Huy | Tầng agent, chiến lược lập kế hoạch và điều phối |
