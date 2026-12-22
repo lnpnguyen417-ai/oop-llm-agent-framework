@@ -4,8 +4,8 @@ Mục tiêu: chốt **hợp đồng** giữa các tầng trước khi cài đặ
 rồi ghép ở T3 mà không phải sửa phần của nhau. Tài liệu chỉ nêu kiểu dữ liệu và chữ ký;
 cách cài đặt do người phụ trách tự quyết.
 
-Trạng thái: **Đã chốt** (2026-12-22). Tóm tắt ở mục [Quyết định đã chốt](#quyết-định-đã-chốt).
-Riêng mục 7 (`Tracer`) mới bổ sung, **chờ PN và ĐH duyệt**.
+Trạng thái: bản đầu đã merge (2026-12-22); bản này sửa đổi và bổ sung, **chờ PN, ĐH và KĐ duyệt**.
+Điểm nào đã chốt, điểm nào chờ duyệt: xem mục [Bảng quyết định](#bảng-quyết-định).
 Muốn đổi một điểm nào thì mở PR sửa file này trước, rồi mới sửa mã.
 
 ## 0. Bố cục module
@@ -17,9 +17,9 @@ src/mini_agent/
   messages.py      # Role, Message, ToolCall (kiểu dùng chung)
   llm/             # KĐ: LLM (ABC), FakeLLM, OllamaLLM (Mốc 2)
   memory/          # KĐ: Memory (ABC), ConversationMemory, WindowMemory, LongTermMemory (Mốc 2)
-  tools/           # PN
-  tracing.py       # PN: Tracer (Protocol), TraceEvent, ListTracer
-  agent/           # ĐH
+  tools/           # PN: ToolParam, BaseTool (ABC), ToolRegistry, các tool cụ thể
+  tracing.py       # PN: Tracer (Protocol), TraceEvent, ListTracer, NullTracer
+  agent/           # ĐH: Agent, PlanningStrategy (ABC), ReActStrategy, bộ phân tích, FinalAnswer
 ```
 
 Quy tắc phụ thuộc: `errors`, `mixins`, `messages` không import tầng nào.
@@ -31,7 +31,7 @@ Quy tắc phụ thuộc: `errors`, `mixins`, `messages` không import tầng nà
 |---|---|
 | `Role` | `enum.StrEnum`: `SYSTEM`, `USER`, `ASSISTANT`, `TOOL` |
 | `Message` | `@dataclass(frozen=True)`: `role: Role`, `content: str`, `name: str \| None = None` |
-| Ràng buộc | `role == TOOL` thì bắt buộc có `name` (tên tool); role khác thì `name` là `None`. Kiểm tra trong `__post_init__` |
+| Ràng buộc | `role == TOOL` thì bắt buộc có `name` (tên tool); role khác thì `name` là `None`. Kiểm tra trong `__post_init__`, sai thì báo `ValueError` |
 | Chuyển đổi | `to_dict() -> dict[str, Any]`, `@classmethod from_dict(data)`; `role` ghi ra JSON bằng giá trị chuỗi |
 
 Lý do:
@@ -46,6 +46,7 @@ class LLM(ABC):
     @abstractmethod
     def generate(self, messages: Sequence[Message]) -> str: ...
     @property
+    @abstractmethod
     def model_name(self) -> str: ...
 ```
 
@@ -53,7 +54,7 @@ class LLM(ABC):
   lập kế hoạch (tầng agent), mỗi chiến lược có bộ phân tích riêng.
 - Lý do: ReAct và Plan-Execute cần hai định dạng đầu ra khác nhau. Nếu LLM tự phân tích
   thì tầng LLM phải biết đang chạy chiến lược nào, tức là phụ thuộc ngược lên tầng agent.
-- LLM không biết `Memory` tồn tại: agent lấy lịch sử từ memory rồi truyền vào `generate`.
+- LLM không biết `Memory` tồn tại: chiến lược lấy lịch sử từ memory rồi truyền vào `generate`.
 
 Định dạng văn bản ReAct:
 
@@ -71,7 +72,7 @@ Quy ước:
 - Mỗi phản hồi có **đúng một** trong hai: cặp `Action` + `Action Input`, hoặc `Final Answer`.
 - Từ khóa viết đúng như trên, mỗi từ khóa ở đầu một dòng; `Thought` có thể bỏ qua.
 - `Action Input` là một object JSON trên một dòng; không cần tham số thì ghi `{}`.
-- Văn bản sai định dạng thì bộ phân tích báo lỗi thuộc cây `AgentError` (ĐH đặt tên).
+- Văn bản sai định dạng thì bộ phân tích báo `ParseError`; cách xử lý ở mục 9.
 
 ## 3. `ToolCall` (`messages.py`)
 
@@ -82,9 +83,9 @@ Quy ước:
 | Hash | `args` khai báo `field(hash=False)` vì mapping không hash được |
 | Nguồn | Bộ phân tích của chiến lược tạo ra từ `Action` và `Action Input` (JSON object) |
 
-Luồng: agent nhận `ToolCall`, gọi registry của PN để tra tool theo `tool_name`,
-tool kiểm tra `args` rồi chạy. Kết quả trả về là `str` và được agent ghi vào lịch sử
-dưới dạng `Message(Role.TOOL, kết_quả, name=tool_name)`. Lỗi báo bằng `ToolError`.
+Luồng: chiến lược nhận `ToolCall`, gọi `ToolRegistry` (mục 8) để tra tool theo `tool_name`,
+tool kiểm tra `args` rồi chạy. Kết quả trả về là `str` và được chiến lược ghi vào lịch sử
+dưới dạng `Message(Role.TOOL, kết_quả, name=tool_name)`. Lỗi báo bằng `ToolError` (mục 9).
 
 ## 4. `FakeLLM` (`llm/fake.py`)
 
@@ -104,19 +105,26 @@ Kịch bản là các chuỗi giống hệt đầu ra của mô hình thật, n�
 Memory (ABC)
   + add(message: Message) -> None          abstract
   + messages() -> list[Message]            abstract, trả về bản sao
-  + clear() -> None
+  + clear() -> None                        abstract
       ▲
 ConversationMemory   __len__, __iter__, __contains__, recent(n) là generator
       ▲
-WindowMemory         max_messages: property, kiểm tra > 0
+WindowMemory         max_messages: property, kiểm tra >= 2
                      override add(): giữ tin SYSTEM đầu, bỏ tin cũ nhất khi vượt giới hạn
 ```
 
-- **Agent** gọi `add` sau mỗi bước (câu hỏi người dùng, phản hồi LLM, kết quả tool).
+- `clear` là abstract vì `Memory` không giữ dữ liệu, còn `messages()` chỉ trả bản sao.
+- **Chiến lược** gọi `add` cho câu hỏi người dùng, mỗi phản hồi LLM và mỗi kết quả tool,
+  vì vòng lặp nằm trong chiến lược. `Agent` không gọi `add`, tránh ghi trùng.
+- `WindowMemory`:
+  - `max_messages` không tính tin `SYSTEM` đầu.
+  - Sau khi cắt, nếu tin còn lại đầu tiên là `TOOL` thì bỏ luôn, vì tin `Action` của nó đã mất.
+    Do đó giới hạn tối thiểu là 2: đủ cho một cặp `Action` và kết quả tool.
 - `LongTermMemory` (Mốc 2) là lớp riêng, **không** kế thừa `Memory`:
   `remember(text) -> None` và `search(keyword) -> list[str]`. Nó lưu tri thức chứ không
   lưu hội thoại, nên `messages()` vô nghĩa với nó. Ép kế thừa sẽ vi phạm LSP.
-- Lưu và tải phiên (Mốc 2): `to_dict` và `from_dict`, kết hợp `JsonMixin`.
+- Lưu và tải phiên (Mốc 2): `to_dict` và `from_dict` (trả về `Self`), kết hợp `JsonMixin`.
+  `WindowMemory` override cả hai để lưu thêm `max_messages`.
 
 ## 6. Exception (`errors.py`) và mixin (`mixins.py`)
 
@@ -127,13 +135,14 @@ AgentError
  ├─ ToolError                       (PN)
  │   ├─ ToolNotFoundError
  │   └─ InvalidToolArgsError
+ ├─ ParseError                      (ĐH)
  └─ MaxStepsExceededError           (ĐH)
 ```
 
 - KĐ tạo `errors.py` với `AgentError`, `LLMError`, `ScriptExhaustedError`.
   PN và ĐH bổ sung lớp của mình qua PR.
-- `JsonMixin`: `to_json() -> str` và `@classmethod from_json(s)`. Yêu cầu lớp dùng mixin
-  tự có `to_dict()` và `from_dict()`; ghi rõ trong docstring. KĐ viết, dùng cho `Message`;
+- `JsonMixin`: `to_json() -> str` và `@classmethod from_json(s)`. Mixin khai báo
+  `to_dict()` và `from_dict()` là abstract để mypy kiểm tra được; lớp dùng mixin phải cài đặt. KĐ viết, dùng cho `Message`;
   PN dùng lại cho `TraceEvent`.
 - `ReprMixin`: sinh `__repr__` từ các thuộc tính; dùng cho `FakeLLM` và `ConversationMemory`.
 
@@ -144,34 +153,133 @@ class Tracer(Protocol):
     def record(self, event: TraceEvent) -> None: ...
 ```
 
+`TraceEvent` là `@dataclass(frozen=True)`, dùng `JsonMixin`:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `step: int` | Bước trong vòng lặp, bắt đầu từ 1 |
+| `kind: EventKind` | `enum.StrEnum`: `LLM`, `TOOL` |
+| `name: str` | Tên mô hình hoặc tên tool |
+| `args: Mapping[str, Any]` | Sao chép phòng thủ và `field(hash=False)` như `ToolCall`; lời gọi LLM thì để `{}` |
+| `result: str` | Văn bản trả về; chuỗi rỗng nếu lời gọi lỗi |
+| `started_at: float` | Thời điểm bắt đầu (`time.time()`) |
+| `duration: float` | Số giây, đo bằng `time.perf_counter()` |
+| `error: str \| None = None` | Thông điệp lỗi; `None` nếu thành công |
+
+- `to_dict()` phải đổi `args` về `dict(self.args)`, vì `json.dumps` và `dataclasses.asdict`
+  không xử lý được `MappingProxyType`.
+- `ListTracer`: giữ sự kiện trong bộ nhớ; `record(event)`, `events` (property, trả về bản sao).
+- `NullTracer`: `record` không làm gì, dùng khi không cần ghi vết. Nhờ vậy `tracer` luôn có giá trị,
+  không phải kiểm tra `None` ở từng bước.
+- Cả hai không kế thừa `Tracer`.
+- `Agent` nhận `tracer: Tracer` qua constructor rồi truyền cho chiến lược. **Chiến lược** gọi `record`
+  sau mỗi lời gọi LLM và mỗi lần chạy tool, kể cả khi lời gọi báo lỗi.
+- Dùng `Protocol` thay vì ABC vì nơi gọi chỉ cần một khả năng (`record`), các cài đặt không có
+  mã chung. Lớp nào có `record` đúng chữ ký đều dùng được, kể cả tracer giả trong test.
+- Mốc 1 cần `Tracer`, `TraceEvent`, `ListTracer`, `NullTracer` (đề yêu cầu có `Protocol` ở Mốc 1).
+  Xuất vết ra file để Mốc 2.
+
+## 8. Tool (`tools/`)
+
+```
+class BaseTool(ABC):
+    @property
+    def name(self) -> str: ...
+    @property
+    def description(self) -> str: ...
+    @property
+    def params(self) -> tuple[ToolParam, ...]: ...
+    @abstractmethod
+    def run(self, args: Mapping[str, Any]) -> str: ...
+
+class ToolRegistry:
+    def register(self, tool: BaseTool) -> None: ...
+    def get(self, tool_name: str) -> BaseTool: ...
+    def describe_all(self) -> list[str]: ...
+    # __len__, __iter__ (duyệt BaseTool), __contains__ (theo tên)
+```
+
 | Thành phần | Đề xuất |
 |---|---|
-| `TraceEvent` | `@dataclass(frozen=True)`, dùng `JsonMixin`: `kind: str` (`"llm"` hoặc `"tool"`), `name: str` (tên mô hình hoặc tool), `args: Mapping[str, Any]`, `result: str`, `started_at: float`, `duration: float` (giây) |
-| `args` | Sao chép phòng thủ và `field(hash=False)` như `ToolCall`; với lời gọi LLM thì để `{}` |
-| `ListTracer` | Giữ sự kiện trong bộ nhớ: `record(event)`, `events` (property, trả về bản sao). Không kế thừa `Tracer` |
+| `ToolParam` | `@dataclass(frozen=True)`: `name: str`, `type: ParamType`, `description: str`, `required: bool = True` |
+| `ParamType` | `enum.StrEnum`: `STRING`, `INTEGER`, `NUMBER`, `BOOLEAN` |
+| `run` | Kiểm tra `args` theo `params` trước khi chạy; thiếu, thừa hoặc sai kiểu thì báo `InvalidToolArgsError` |
+| `register` | Trùng tên thì báo `ValueError` |
+| `get` | Không có tool thì báo `ToolNotFoundError` |
+| `describe_all` | Mỗi tool một chuỗi gồm tên, mô tả và các tham số, để đưa vào system prompt |
 
-- `Agent` nhận `tracer: Tracer` qua constructor và gọi `record` sau mỗi lời gọi LLM và mỗi lần chạy tool.
-- Dùng `Protocol` thay vì ABC vì agent chỉ cần một khả năng (`record`), các cài đặt không có
-  mã chung. Lớp nào có `record` đúng chữ ký đều dùng được, kể cả tracer giả trong test.
-- Mốc 1 cần `Tracer`, `TraceEvent`, `ListTracer` (đề yêu cầu có `Protocol` ở Mốc 1).
-  Xuất vết ra file để Mốc 2.
+- `params` dùng cho cả việc mô tả tool với LLM và việc kiểm tra `args`, nên hai bên không lệch nhau.
+- Tool chỉ để lọt ra ngoài lỗi thuộc `ToolError`; lỗi khác (ví dụ `ZeroDivisionError`) được
+  bọc lại bằng `raise ToolError(...) from exc`.
+
+## 9. Chiến lược và `Agent` (`agent/`)
+
+```
+class PlanningStrategy(ABC):
+    @abstractmethod
+    def execute(
+        self,
+        query: str,
+        llm: LLM,
+        memory: Memory,
+        registry: ToolRegistry,
+        tracer: Tracer,
+    ) -> str: ...
+
+class Agent:
+    def __init__(
+        self,
+        name: str,
+        llm: LLM,
+        memory: Memory,
+        registry: ToolRegistry,
+        strategy: PlanningStrategy,
+        tracer: Tracer,
+    ) -> None: ...
+    def run(self, query: str) -> str: ...
+```
+
+- `Agent` giữ các thành phần và giao việc cho chiến lược; chiến lược chạy vòng lặp.
+- Bộ phân tích ReAct: `parse(text) -> ToolCall | FinalAnswer`.
+  `FinalAnswer` là `@dataclass(frozen=True)` có `answer: str`.
+- **System prompt** do chiến lược tạo từ `registry.describe_all()` và quy ước định dạng (mục 2).
+  Nó được đặt trước lịch sử mỗi lần gọi LLM và **không** ghi vào memory, nên không bị lặp khi
+  gọi `run` nhiều lần.
+- Mỗi lần gọi LLM tính là một bước. Hết `max_steps` mà chưa có `FinalAnswer` thì báo
+  `MaxStepsExceededError`.
+
+Xử lý lỗi trong vòng lặp:
+
+| Lỗi | Xử lý |
+|---|---|
+| `ToolError` (cả lớp con) | Ghi `Message(Role.TOOL, thông_báo_lỗi, name=tool_name)` rồi chạy tiếp để LLM tự sửa |
+| `ParseError` | Ghi `Message(Role.USER, thông_báo_lỗi)` rồi chạy tiếp; không dùng `TOOL` vì không có tên tool |
+| `LLMError` | Ghi vết rồi báo tiếp ra ngoài, dừng vòng lặp |
 
 ## Luồng một bước
 
+`Agent.run(query)` gọi `strategy.execute(...)`. Chiến lược ghi câu hỏi vào memory một lần,
+rồi lặp các bước sau:
+
 ```
-Agent (ĐH)                          LLM (KĐ)      Tools (PN)      Memory (KĐ)
-  msgs = memory.messages() ─────────────────────────────────────────▶
+Chiến lược (ĐH)                     LLM (KĐ)      Tools (PN)      Memory (KĐ)
+  msgs = [system_prompt, *memory.messages()] ───────────────────────▶
   text = llm.generate(msgs) ────────▶
+  tracer.record(sự kiện LLM)
+  memory.add(Message(Role.ASSISTANT, text)) ────────────────────────▶
   action = parser.parse(text)   → ToolCall | FinalAnswer
-  nếu ToolCall: result = registry.get(call.tool_name).run(call.args) ─▶
-  memory.add(Message(Role.TOOL, result, name=call.tool_name)) ──────▶
-  (tracer ghi lại từng bước: LLM call, tool, tham số, kết quả, thời gian)
+  nếu FinalAnswer: trả về action.answer
+  nếu ToolCall: result = registry.get(action.tool_name).run(action.args) ─▶
+  tracer.record(sự kiện tool)
+  memory.add(Message(Role.TOOL, result, name=action.tool_name)) ────▶
 ```
 
-Agent chỉ thấy kiểu `LLM`, `Memory` và `Tracer`; cài đặt cụ thể được truyền qua constructor, ví dụ
+Tầng agent chỉ thấy kiểu `LLM`, `Memory` và `Tracer`; cài đặt cụ thể được truyền qua constructor, ví dụ
 `Agent(llm=FakeLLM([...]), memory=ConversationMemory(), tracer=ListTracer(), ...)`.
 
-## Quyết định đã chốt
+## Bảng quyết định
+
+Dòng ghi _chờ duyệt_ là đề xuất, chưa chốt.
 
 | # | Câu hỏi | Quyết định | Người phụ trách |
 |---|---|---|---|
@@ -179,10 +287,15 @@ Agent chỉ thấy kiểu `LLM`, `Memory` và `Tracer`; cài đặt cụ thể �
 | 2 | `LLM.generate` trả `str` (phân tích ở chiến lược) hay đối tượng có cấu trúc? | `str` | KĐ + ĐH |
 | 3 | Tool trả kết quả `str` hay kiểu `ToolResult` riêng? | `str`, lỗi báo bằng `ToolError` | PN |
 | 4 | Các trường của `ToolCall` | `tool_name`, `args` | PN + ĐH |
-| 5 | Ai gọi `memory.add`? | Agent | KĐ + ĐH |
+| 5 | Ai gọi `memory.add` và `tracer.record`? | Chiến lược (trước đây: Agent) (_chờ duyệt_) | Cả nhóm |
 | 6 | Tên và vị trí exception gốc | `errors.AgentError` | Cả nhóm |
 | 7 | Định dạng văn bản ReAct (`Thought` / `Action` / `Action Input` / `Final Answer`) | Như mục 2, kèm quy ước | ĐH |
-| 8 | Agent ghi vết qua kiểu nào? | `Tracer` (Protocol), như mục 7 (_chờ duyệt_) | PN + ĐH |
+| 8 | Ghi vết qua kiểu nào? | `Tracer` (Protocol), `TraceEvent` có `step`, `kind`, `error`, như mục 7 (_chờ duyệt_) | PN + ĐH |
+| 9 | Mô tả tham số của tool dạng gì? | `ToolParam` (dataclass frozen), như mục 8 (_chờ duyệt_) | PN + ĐH |
+| 10 | Lỗi tool và lỗi parse xử lý thế nào? | Gửi lại cho LLM, tính vào số bước, như mục 9 (_chờ duyệt_) | PN + ĐH |
+| 11 | Ai tạo system prompt? | Chiến lược, không ghi vào memory (_chờ duyệt_) | ĐH |
+| 12 | Chữ ký `PlanningStrategy.execute` và `Agent` | Như mục 9 (_chờ duyệt_) | ĐH |
+| 13 | `Memory.clear` là abstract; `WindowMemory` cắt tin thế nào? | Như mục 5 (_chờ duyệt_) | KĐ |
 
 ## Thứ tự PR
 
