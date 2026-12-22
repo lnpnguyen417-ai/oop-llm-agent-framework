@@ -123,8 +123,12 @@ WindowMemory         max_messages: property, kiểm tra >= 2
   - Sau khi cắt, nếu tin còn lại đầu tiên là `TOOL` thì bỏ luôn, vì tin `Action` của nó đã mất.
     Do đó giới hạn tối thiểu là 2: đủ cho một cặp `Action` và kết quả tool.
 - `LongTermMemory` (Mốc 2) là lớp riêng, **không** kế thừa `Memory`:
-  `remember(text) -> None` và `search(keyword) -> list[str]`. Nó lưu tri thức chứ không
-  lưu hội thoại, nên `messages()` vô nghĩa với nó. Ép kế thừa sẽ vi phạm LSP.
+  `remember(text: str) -> None` và `search(query: str, limit: int = 5) -> list[str]`. Nó lưu
+  tri thức chứ không lưu hội thoại, nên `messages()` vô nghĩa với nó. Ép kế thừa sẽ vi phạm LSP.
+  - `search` tách `query` thành từ khóa, không phân biệt hoa thường, trả về tối đa `limit` mục
+    khớp nhiều từ nhất trước; không có mục nào khớp thì trả về danh sách rỗng.
+  - Dùng `JsonMixin` để lưu và tải, tách khỏi file phiên hội thoại vì tri thức dùng chung cho nhiều phiên.
+  - Cách `Agent` dùng: xem mục 9.
 - Lưu và tải phiên (Mốc 2): `to_dict` và `from_dict` (trả về `Self`), kết hợp `JsonMixin`.
   `WindowMemory` override cả hai để lưu thêm `max_messages`. Ghi và đọc file dùng `save`, `load` của mixin (mục 6).
 
@@ -287,6 +291,12 @@ Xử lý lỗi trong vòng lặp:
 | `LLMError` | Không bắt | `TraceSpan` ghi vết, lỗi báo ra ngoài và dừng vòng lặp |
 
 Mốc 2:
+- **Bộ nhớ dài hạn:** constructor của `Agent` thêm `long_term: LongTermMemory | None = None`, và
+  `RunContext` thêm `facts: tuple[str, ...] = ()`. Cả hai có giá trị mặc định nên mã Mốc 1 không phải sửa.
+  - Đầu mỗi lần `run(query)`, `Agent` gọi `long_term.search(query)` và đặt kết quả vào `facts`.
+  - Chiến lược đưa `facts` vào system prompt. Chúng **không** được ghi vào memory hội thoại, nên không
+    bị lặp giữa các lần `run` và không chiếm chỗ trong `WindowMemory`.
+  - `Agent` chỉ đọc; nơi dùng framework tự gọi `remember`, để không lưu nhầm câu trả lời sai của LLM.
 - **Đa agent:** `AgentTool` kế thừa `BaseTool` và bọc một `Agent` (Adapter). Agent điều phối là một
   `Agent` bình thường có các `AgentTool` trong registry, nên không cần lớp con riêng.
 - **`PlanAndExecuteStrategy`:** có `PlanParser` riêng và giao từng bước cho một `PlanningStrategy` khác.
@@ -338,6 +348,7 @@ Dòng ghi _chờ duyệt_ là đề xuất, chưa chốt.
 | 13 | `Memory.clear` là abstract; `WindowMemory` cắt tin thế nào? | Như mục 5 (_chờ duyệt_) | KĐ |
 | 14 | Bộ phân tích trả về kiểu gì? | `AgentStep` (ABC): `ToolStep`, `FinalStep` (_chờ duyệt_) | ĐH |
 | 15 | Đa agent (Mốc 2) làm thế nào? | `AgentTool` bọc `Agent` thành tool (_chờ duyệt_) | PN + ĐH |
+| 16 | `Agent` dùng `LongTermMemory` (Mốc 2) thế nào? | Tìm một lần mỗi `run`, đưa vào system prompt qua `RunContext.facts` (_chờ duyệt_) | KĐ + ĐH |
 
 ## Thứ tự PR
 
