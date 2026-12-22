@@ -1,0 +1,6 @@
+@startuml MiniAgentOverview
+' Bản tổng quan: cùng nguồn với ClassDiagram.puml, chỉ hiện tên lớp và quan hệ.
+!include ClassDiagram.puml
+title Mini Agent Framework (Đề tài 8) - Tổng quan
+hide members
+@enduml
