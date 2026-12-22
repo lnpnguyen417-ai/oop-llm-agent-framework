@@ -1,0 +1,468 @@
+@startuml MiniAgentClassDiagram
+title Mini Agent Framework (Đề tài 8) - Class Diagram
+' "~__init__": dấu ~ để PlantUML không hiểu __...__ là gạch chân (static).
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam roundcorner 6
+skinparam nodesep 35
+skinparam ranksep 55
+scale max 3800 width
+
+' ============================== AGENT ==============================
+package "agent" {
+  class Agent {
+    - _name: str
+    - _llm: LLM
+    - _memory: Memory
+    - _registry: ToolRegistry
+    - _strategy: PlanningStrategy
+    - _tracer: Tracer
+    - _long_term: LongTermMemory | None <<M2>>
+    + ~__init__(name: str, llm: LLM, memory: Memory,\n  registry: ToolRegistry, strategy: PlanningStrategy,\n  tracer: Tracer): None
+    + name: str <<property>>
+    + run(query: str): str
+    + ~__str__(): str
+    + ~__repr__(): str
+  }
+  class RunContext <<frozen dataclass>> {
+    + llm: LLM
+    + memory: Memory
+    + registry: ToolRegistry
+    + tracer: Tracer
+    + facts: tuple[str, ...] = () <<M2>>
+  }
+  abstract class PlanningStrategy {
+    + {abstract} iter_steps(context: RunContext): Iterator[Message]
+  }
+  class ReActStrategy {
+    + {static} DEFAULT_MAX_STEPS: int
+    - _max_steps: int
+    - _parser: ReActParser
+    + ~__init__(max_steps: int = DEFAULT_MAX_STEPS): None
+    + max_steps: int <<property>>
+    + iter_steps(context: RunContext): Iterator[Message]
+    - _build_prompt(context: RunContext): list[Message]
+  }
+  class PlanAndExecuteStrategy <<M2>> {
+    - _executor: PlanningStrategy
+    - _parser: PlanParser
+    + ~__init__(executor: PlanningStrategy): None
+    + iter_steps(context: RunContext): Iterator[Message]
+  }
+  class ReActParser {
+    + parse(text: str): AgentStep
+  }
+  class PlanParser <<M2>> {
+    + parse(text: str): list[str]
+  }
+  abstract class AgentStep {
+    + is_final: bool <<property>>
+    + {abstract} run(context: RunContext, step: int): Iterator[Message]
+  }
+  class ToolStep {
+    - _text: str
+    - _call: ToolCall
+    + ~__init__(text: str, call: ToolCall): None
+    + run(context: RunContext, step: int): Iterator[Message]
+  }
+  class FinalStep {
+    - _answer: str
+    + ~__init__(answer: str): None
+    + is_final: bool <<property>>
+    + run(context: RunContext, step: int): Iterator[Message]
+  }
+  class AgentTool <<M2>> {
+    - _agent: Agent
+    + ~__init__(agent: Agent, description: str): None
+    # _execute(args: Mapping[str, Any]): str
+  }
+}
+
+' ============================== TOOLS ==============================
+package "tools" {
+  class ToolParam <<frozen dataclass>> {
+    + name: str
+    + type: ParamType
+    + description: str
+    + required: bool = True
+  }
+  enum ParamType {
+    STRING
+    INTEGER
+    NUMBER
+    BOOLEAN
+  }
+  abstract class BaseTool {
+    - _name: str
+    - _description: str
+    - _params: tuple[ToolParam, ...]
+    + ~__init__(name: str, description: str,\n  params: Sequence[ToolParam] = ()): None
+    + name: str <<property>>
+    + description: str <<property>>
+    + params: tuple[ToolParam, ...] <<property>>
+    + {abstract} run(args: Mapping[str, Any]): str
+    + ~__str__(): str
+  }
+  abstract class ValidatedTool {
+    + run(args: Mapping[str, Any]): str
+    # _validate(args: Mapping[str, Any]): None
+    # {abstract} _execute(args: Mapping[str, Any]): str
+  }
+  class CalculatorTool {
+    + ~__init__(): None
+    # _execute(args: Mapping[str, Any]): str
+  }
+  class ExchangeRateTool {
+    - _rates: dict[tuple[str, str], float]
+    + ~__init__(rates: Mapping[tuple[str, str], float]): None
+    + from_file(path: Path): Self <<classmethod>>
+    # _execute(args: Mapping[str, Any]): str
+  }
+  class FileSearchTool <<M2>> {
+    - _root_dir: Path
+    + ~__init__(root_dir: Path): None
+    # _execute(args: Mapping[str, Any]): str
+  }
+  class NoteTool <<M2>> {
+    - _notes_path: Path
+    + ~__init__(notes_path: Path): None
+    # _execute(args: Mapping[str, Any]): str
+  }
+  class ToolRegistry {
+    - _tools: dict[str, BaseTool]
+    + ~__init__(tools: Iterable[BaseTool] = ()): None
+    + register(tool: BaseTool): None
+    + get(tool_name: str): BaseTool
+    + list_tools(key: Callable[[BaseTool], str] | None = None): list[BaseTool]
+    + describe_all(): list[str]
+    + ~__len__(): int
+    + ~__iter__(): Iterator[BaseTool]
+    + ~__contains__(tool_name: object): bool
+    + ~__repr__(): str
+  }
+  class ToolFactory <<M2>> {
+    - _builders: dict[str, Callable[[Mapping[str, Any]], BaseTool]]
+    + ~__init__(): None
+    + register(kind: str, builder: Callable[[Mapping[str, Any]], BaseTool]): None
+    + build_registry(config_path: Path): ToolRegistry
+  }
+}
+
+' =============================== LLM ===============================
+package "llm" {
+  abstract class LLM {
+    + {abstract} model_name: str <<property>>
+    + {abstract} generate(messages: Sequence[Message]): str
+  }
+  class FakeLLM {
+    - _responses: list[str]
+    - _calls: list[list[Message]]
+    + ~__init__(responses: Iterable[str]): None
+    + model_name: str <<property>>
+    + calls: list[list[Message]] <<property>>
+    + remaining: int <<property>>
+    + generate(messages: Sequence[Message]): str
+    + from_file(path: Path): Self <<classmethod>> <<M2>>
+  }
+  class OllamaLLM <<M2>> {
+    - _model: str
+    - _base_url: str
+    - _timeout: float
+    + ~__init__(model: str, base_url: str, timeout: float = 30.0): None
+    + model_name: str <<property>>
+    + generate(messages: Sequence[Message]): str
+  }
+}
+
+' ============================== MEMORY =============================
+package "memory" {
+  abstract class Memory {
+    + {abstract} add(message: Message): None
+    + {abstract} messages(): list[Message]
+    + {abstract} clear(): None
+  }
+  class ConversationMemory {
+    # _messages: list[Message]
+    + ~__init__(messages: Iterable[Message] = ()): None
+    + add(message: Message): None
+    + messages(): list[Message]
+    + clear(): None
+    + recent(n: int): Iterator[Message]
+    + filter(predicate: Callable[[Message], bool]): list[Message]
+    + ~__len__(): int
+    + ~__iter__(): Iterator[Message]
+    + ~__contains__(item: object): bool
+    + to_dict(): dict[str, Any] <<M2>>
+    + from_dict(data: Mapping[str, Any]): Self <<classmethod>> <<M2>>
+  }
+  class WindowMemory {
+    - _max_messages: int
+    + ~__init__(max_messages: int, messages: Iterable[Message] = ()): None
+    + max_messages: int <<property>>
+    + add(message: Message): None
+    + to_dict(): dict[str, Any] <<M2>>
+    + from_dict(data: Mapping[str, Any]): Self <<classmethod>> <<M2>>
+  }
+  class LongTermMemory <<M2>> {
+    - _facts: list[str]
+    + ~__init__(facts: Iterable[str] = ()): None
+    + remember(text: str): None
+    + search(query: str, limit: int = 5): list[str]
+    + to_dict(): dict[str, Any]
+    + from_dict(data: Mapping[str, Any]): Self <<classmethod>>
+  }
+}
+
+' ============================= TRACING =============================
+package "tracing" {
+  interface Tracer <<protocol>> {
+    + record(event: TraceEvent): None
+  }
+  enum EventKind {
+    LLM
+    TOOL
+  }
+  class TraceEvent <<frozen dataclass>> {
+    + step: int
+    + kind: EventKind
+    + name: str
+    + args: Mapping[str, Any] {hash=False}
+    + result: str
+    + started_at: float
+    + duration: float
+    + error: str | None = None
+    + ~__post_init__(): None
+    + ~__lt__(other: object): bool
+    + to_dict(): dict[str, Any]
+    + from_dict(data: Mapping[str, Any]): Self <<classmethod>>
+  }
+  class TraceSpan <<context manager>> {
+    - _tracer: Tracer
+    - _step: int
+    - _kind: EventKind
+    - _name: str
+    - _args: Mapping[str, Any]
+    - _result: str
+    - _started_at: float
+    + ~__init__(tracer: Tracer, step: int, kind: EventKind,\n  name: str, args: Mapping[str, Any]): None
+    + set_result(result: str): None
+    + ~__enter__(): Self
+    + ~__exit__(exc_type: type[BaseException] | None,\n  exc: BaseException | None, tb: TracebackType | None): None
+  }
+  class ListTracer {
+    # _events: list[TraceEvent]
+    + ~__init__(events: Iterable[TraceEvent] = ()): None
+    + record(event: TraceEvent): None
+    + events: list[TraceEvent] <<property>>
+    + ~__len__(): int
+    + ~__iter__(): Iterator[TraceEvent]
+  }
+  class NullTracer {
+    + record(event: TraceEvent): None
+  }
+  class CallbackTracer {
+    - _callback: Callable[[TraceEvent], None]
+    + ~__init__(callback: Callable[[TraceEvent], None]): None
+    + record(event: TraceEvent): None
+  }
+  class CompositeTracer <<M2>> {
+    - _tracers: tuple[Tracer, ...]
+    + ~__init__(tracers: Iterable[Tracer]): None
+    + record(event: TraceEvent): None
+  }
+  class ExecutionTrace <<M2>> {
+    + ~__add__(other: ExecutionTrace): ExecutionTrace
+    + ~__str__(): str
+    + to_dict(): dict[str, Any]
+    + from_dict(data: Mapping[str, Any]): Self <<classmethod>>
+  }
+}
+
+' ============================= MESSAGES ============================
+package "messages" {
+  enum Role {
+    SYSTEM
+    USER
+    ASSISTANT
+    TOOL
+  }
+  class Message <<frozen dataclass>> {
+    + role: Role
+    + content: str
+    + name: str | None = None
+    + ~__post_init__(): None
+    + ~__str__(): str
+    + to_dict(): dict[str, Any]
+    + from_dict(data: Mapping[str, Any]): Self <<classmethod>>
+  }
+  class ToolCall <<frozen dataclass>> {
+    + tool_name: str
+    + args: Mapping[str, Any] {hash=False}
+    + ~__post_init__(): None
+  }
+}
+
+' ============================== MIXINS =============================
+package "mixins" {
+  abstract class JsonMixin <<mixin>> {
+    + {abstract} to_dict(): dict[str, Any]
+    + {abstract} from_dict(data: Mapping[str, Any]): Self <<classmethod>>
+    + to_json(): str
+    + from_json(s: str): Self <<classmethod>>
+    + save(path: Path): None <<M2>>
+    + load(path: Path): Self <<classmethod>> <<M2>>
+  }
+  class ReprMixin <<mixin>> {
+    + ~__repr__(): str
+  }
+}
+
+' ============================== ERRORS =============================
+package "errors" {
+  class AgentError <<exception>>
+  class LLMError <<exception>>
+  class ScriptExhaustedError <<exception>>
+  class ToolError <<exception>>
+  class ToolNotFoundError <<exception>>
+  class InvalidToolArgsError <<exception>>
+  class ParseError <<exception>>
+  class MaxStepsExceededError <<exception>>
+}
+
+' =========================== LAYOUT GRID ===========================
+' Gom các package thành lưới 3 tầng để mũi tên không văng ra sát mép ngoài.
+tools -[hidden]right- agent
+agent -[hidden]right- tracing
+llm -[hidden]right- mixins
+mixins -[hidden]right- memory
+errors -[hidden]right- messages
+
+tools -[hidden]down- llm
+agent -[hidden]down- mixins
+tracing -[hidden]down- memory
+llm -[hidden]down- errors
+mixins -[hidden]down- messages
+
+' ===================== GENERALIZATION / REALIZATION =====================
+PlanningStrategy <|-- ReActStrategy
+PlanningStrategy <|-- PlanAndExecuteStrategy
+AgentStep <|-- ToolStep
+AgentStep <|-- FinalStep
+BaseTool <|-- ValidatedTool
+ValidatedTool <|-- CalculatorTool
+ValidatedTool <|-- ExchangeRateTool
+ValidatedTool <|-- FileSearchTool
+ValidatedTool <|-- NoteTool
+ValidatedTool <|-- AgentTool
+LLM <|-- FakeLLM
+LLM <|-- OllamaLLM
+Memory <|-- ConversationMemory
+ConversationMemory <|-- WindowMemory
+Tracer <|.. ListTracer
+Tracer <|.. NullTracer
+Tracer <|.. CallbackTracer
+Tracer <|.. CompositeTracer
+ListTracer <|-- ExecutionTrace
+AgentError <|-- LLMError
+LLMError <|-- ScriptExhaustedError
+AgentError <|-- ToolError
+ToolError <|-- ToolNotFoundError
+ToolError <|-- InvalidToolArgsError
+AgentError <|-- ParseError
+AgentError <|-- MaxStepsExceededError
+
+JsonMixin <|-- Message
+JsonMixin <|-- TraceEvent
+JsonMixin <|-- ConversationMemory : <<M2>>
+JsonMixin <|-- LongTermMemory
+JsonMixin <|-- ExecutionTrace
+ReprMixin <|-- FakeLLM
+ReprMixin <|-- ConversationMemory
+ReprMixin <|-- BaseTool
+ReprMixin <|-- PlanningStrategy
+ReprMixin <|-- ListTracer
+
+' ============================= COMPOSITION ==============================
+' Phần được tạo bên trong constructor và sống cùng đối tượng chứa.
+ReActStrategy "1" *-- "1" ReActParser : owns
+PlanAndExecuteStrategy "1" *-- "1" PlanParser : owns
+
+' ============================= AGGREGATION ==============================
+' Phần được truyền từ ngoài vào, có thể dùng chung.
+BaseTool "0..*" o-- "0..*" ToolParam : declares
+ToolRegistry "0..*" o-- "0..*" BaseTool : holds
+ConversationMemory "0..*" o-- "0..*" Message : holds
+ListTracer "0..*" o-- "0..*" TraceEvent : records
+CompositeTracer "0..*" o-- "0..*" Tracer : forwards to
+
+' ============================= ASSOCIATION ==============================
+Agent "0..*" --> "1" LLM : uses
+Agent "0..*" --> "1" Memory : writes to
+Agent "0..*" --> "1" ToolRegistry : uses
+Agent "0..*" --> "1" PlanningStrategy : delegates to
+Agent "0..*" --> "1" Tracer : logs to
+Agent "0..*" --> "0..1" LongTermMemory : recalls <<M2>>
+RunContext "0..*" --> "1" LLM
+RunContext "0..*" --> "1" Memory : reads
+RunContext "0..*" --> "1" ToolRegistry
+RunContext "0..*" --> "1" Tracer
+PlanAndExecuteStrategy "0..*" --> "1" PlanningStrategy : executes steps with
+ToolStep "0..*" --> "1" ToolCall : carries
+AgentTool "0..*" --> "1" Agent : wraps
+TraceSpan "0..*" --> "1" Tracer : records to
+Message "0..*" --> "1" Role : has
+ToolParam "0..*" --> "1" ParamType : has
+TraceEvent "0..*" --> "1" EventKind : has
+
+' ============================== DEPENDENCY ==============================
+Agent ..> RunContext : <<create>>
+PlanningStrategy ..> RunContext
+PlanningStrategy ..> Message : yields
+AgentStep ..> RunContext
+AgentStep ..> Message : yields
+ReActStrategy ..> AgentStep : runs
+ReActParser ..> ToolStep : <<create>>
+ReActParser ..> FinalStep : <<create>>
+ReActParser ..> ToolCall : <<create>>
+ToolStep ..> TraceSpan : <<create>>
+ReActStrategy ..> TraceSpan : <<create>>
+LLM ..> Message : reads
+Memory ..> Message
+Tracer ..> TraceEvent
+TraceSpan ..> TraceEvent : <<create>>
+ToolFactory ..> ToolRegistry : <<create>>
+ToolFactory ..> BaseTool : <<create>>
+ReActStrategy ..> MaxStepsExceededError : <<raise>>
+ReActParser ..> ParseError : <<raise>>
+ToolRegistry ..> ToolNotFoundError : <<raise>>
+ValidatedTool ..> InvalidToolArgsError : <<raise>>
+ToolStep ..> ToolError : <<catch>>
+ReActStrategy ..> ParseError : <<catch>>
+FakeLLM ..> ScriptExhaustedError : <<raise>>
+
+note bottom of Agent
+  run(): thêm câu hỏi vào memory, rồi duyệt
+  strategy.iter_steps(context) và memory.add từng Message.
+  Message cuối cùng chứa câu trả lời.
+  Chỉ Agent ghi memory.
+  Mốc 2: constructor thêm
+  long_term: LongTermMemory | None = None;
+  kết quả search(query) đưa vào RunContext.facts.
+end note
+
+note bottom of AgentTool
+  Đa agent: agent điều phối là một Agent
+  có AgentTool trong registry.
+end note
+
+note bottom of AgentError
+  AgentError kế thừa Exception.
+end note
+
+legend right
+  Không nhãn: Mốc 1
+  M2: Mốc 2
+  protocol: typing.Protocol
+end legend
+@enduml
