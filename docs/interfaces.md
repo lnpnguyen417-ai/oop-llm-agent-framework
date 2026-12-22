@@ -4,8 +4,7 @@ Mục tiêu: chốt **hợp đồng** giữa các tầng trước khi cài đặ
 rồi ghép ở T3 mà không phải sửa phần của nhau. Tài liệu chỉ nêu kiểu dữ liệu và chữ ký;
 cách cài đặt do người phụ trách tự quyết.
 
-Trạng thái: bản đầu đã merge (2026-12-22); bản này sửa đổi và bổ sung, **chờ PN, ĐH và KĐ duyệt**.
-Điểm nào đã chốt, điểm nào chờ duyệt: xem mục [Bảng quyết định](#bảng-quyết-định).
+Trạng thái: **Đã chốt** (2026-12-22). Tóm tắt ở mục [Bảng quyết định](#bảng-quyết-định).
 Muốn đổi một điểm nào thì mở PR sửa file này trước, rồi mới sửa mã.
 
 ## 0. Bố cục module
@@ -212,7 +211,7 @@ class ToolRegistry:
     # __len__, __iter__ (duyệt BaseTool), __contains__ (theo tên)
 ```
 
-| Thành phần | Đề xuất |
+| Thành phần | Quyết định |
 |---|---|
 | `ToolParam` | `@dataclass(frozen=True)`: `name: str`, `type: ParamType`, `description: str`, `required: bool = True` |
 | `ParamType` | `enum.StrEnum`: `STRING`, `INTEGER`, `NUMBER`, `BOOLEAN` |
@@ -344,27 +343,25 @@ Tầng agent chỉ thấy kiểu `LLM`, `Memory` và `Tracer`; cài đặt cụ 
 
 ## Bảng quyết định
 
-Dòng ghi _chờ duyệt_ là đề xuất, chưa chốt.
-
 | # | Câu hỏi | Quyết định | Người phụ trách |
 |---|---|---|---|
 | 1 | Mỗi bước ReAct chỉ gọi một tool? | Có | Cả nhóm |
 | 2 | `LLM.generate` trả `str` (phân tích ở chiến lược) hay đối tượng có cấu trúc? | `str` | KĐ + ĐH |
 | 3 | Tool trả kết quả `str` hay kiểu `ToolResult` riêng? | `str`, lỗi báo bằng `ToolError` | PN |
 | 4 | Các trường của `ToolCall` | `tool_name`, `args` | PN + ĐH |
-| 5 | Ai gọi `memory.add`? | Agent, với từng `Message` chiến lược yield (_chờ duyệt_) | Cả nhóm |
+| 5 | Ai gọi `memory.add`? | Agent, với từng `Message` chiến lược yield | Cả nhóm |
 | 6 | Tên và vị trí exception gốc | `errors.AgentError` | Cả nhóm |
 | 7 | Định dạng văn bản ReAct (`Thought` / `Action` / `Action Input` / `Final Answer`) | Như mục 2, kèm quy ước | ĐH |
-| 8 | Ghi vết qua kiểu nào? | `Tracer` (Protocol), `TraceEvent` có `step`, `kind`, `error`, như mục 7; ghi qua `TraceSpan` (_chờ duyệt_) | PN + ĐH |
-| 9 | Mô tả tham số của tool dạng gì? | `ToolParam` (dataclass frozen), như mục 8 (_chờ duyệt_) | PN + ĐH |
-| 10 | Lỗi tool và lỗi parse xử lý thế nào? | Gửi lại cho LLM, tính vào số bước, như mục 9 (_chờ duyệt_) | PN + ĐH |
-| 11 | Ai tạo system prompt? | Chiến lược, không ghi vào memory (_chờ duyệt_) | ĐH |
-| 12 | Chữ ký `PlanningStrategy` và `Agent` | `iter_steps(context: RunContext)`, như mục 9 (_chờ duyệt_) | ĐH |
-| 13 | `Memory.clear` là abstract; `WindowMemory` cắt tin thế nào? | Như mục 5 (_chờ duyệt_) | KĐ |
-| 14 | Bộ phân tích trả về kiểu gì? | `AgentStep` (ABC): `ToolStep`, `FinalStep` (_chờ duyệt_) | ĐH |
-| 15 | Đa agent (Mốc 2) làm thế nào? | `AgentTool` bọc `Agent` thành tool (_chờ duyệt_) | PN + ĐH |
-| 16 | `Agent` dùng `LongTermMemory` (Mốc 2) thế nào? | Tìm một lần mỗi `run`, đưa vào system prompt qua `RunContext.facts` (_chờ duyệt_) | KĐ + ĐH |
-| 17 | Agent tự ghi nhớ (Mốc 2, tùy chọn) bằng cách nào? | LLM gọi `RememberTool`; `Agent` không tự lưu (_chờ duyệt_) | KĐ + ĐH |
+| 8 | Ghi vết qua kiểu nào? | `Tracer` (Protocol), `TraceEvent` có `step`, `kind`, `error`, như mục 7; ghi qua `TraceSpan` | PN + ĐH |
+| 9 | Mô tả tham số của tool dạng gì? | `ToolParam` (dataclass frozen), như mục 8 | PN + ĐH |
+| 10 | Lỗi tool và lỗi parse xử lý thế nào? | Gửi lại cho LLM, tính vào số bước, như mục 9 | PN + ĐH |
+| 11 | Ai tạo system prompt? | Chiến lược, không ghi vào memory | ĐH |
+| 12 | Chữ ký `PlanningStrategy` và `Agent` | `iter_steps(context: RunContext)`, như mục 9 | ĐH |
+| 13 | `Memory.clear` là abstract; `WindowMemory` cắt tin thế nào? | Như mục 5 | KĐ |
+| 14 | Bộ phân tích trả về kiểu gì? | `AgentStep` (ABC): `ToolStep`, `FinalStep` | ĐH |
+| 15 | Đa agent (Mốc 2) làm thế nào? | `AgentTool` bọc `Agent` thành tool | PN + ĐH |
+| 16 | `Agent` dùng `LongTermMemory` (Mốc 2) thế nào? | Tìm một lần mỗi `run`, đưa vào system prompt qua `RunContext.facts` | KĐ + ĐH |
+| 17 | Agent tự ghi nhớ (Mốc 2, tùy chọn) bằng cách nào? | LLM gọi `RememberTool`; `Agent` không tự lưu | KĐ + ĐH |
 
 ## Thứ tự PR
 
