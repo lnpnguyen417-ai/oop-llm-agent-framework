@@ -20,7 +20,8 @@ src/mini_agent/
   tools/           # PN: ToolParam, BaseTool (ABC), ToolRegistry, các tool cụ thể
   tracing.py       # PN: Tracer (Protocol), TraceEvent, TraceSpan, ListTracer, NullTracer
   agent/           # ĐH: Agent, RunContext, PlanningStrategy (ABC), ReActStrategy, ReActParser,
-                   #     AgentStep (ABC), ToolStep, FinalStep, AgentTool (Mốc 2)
+                   #     AgentStep (ABC), ToolStep, FinalStep,
+                   #     AgentTool, RememberTool (Mốc 2)
 ```
 
 Quy tắc phụ thuộc: `errors`, `mixins`, `messages` không import tầng nào.
@@ -127,6 +128,7 @@ WindowMemory         max_messages: property, kiểm tra >= 2
   tri thức chứ không lưu hội thoại, nên `messages()` vô nghĩa với nó. Ép kế thừa sẽ vi phạm LSP.
   - `search` tách `query` thành từ khóa, không phân biệt hoa thường, trả về tối đa `limit` mục
     khớp nhiều từ nhất trước; không có mục nào khớp thì trả về danh sách rỗng.
+  - `remember` bỏ qua mục đã có, nên gọi lại với cùng nội dung không tạo bản trùng.
   - Dùng `JsonMixin` để lưu và tải, tách khỏi file phiên hội thoại vì tri thức dùng chung cho nhiều phiên.
   - Cách `Agent` dùng: xem mục 9.
 - Lưu và tải phiên (Mốc 2): `to_dict` và `from_dict` (trả về `Self`), kết hợp `JsonMixin`.
@@ -296,7 +298,20 @@ Mốc 2:
   - Đầu mỗi lần `run(query)`, `Agent` gọi `long_term.search(query)` và đặt kết quả vào `facts`.
   - Chiến lược đưa `facts` vào system prompt. Chúng **không** được ghi vào memory hội thoại, nên không
     bị lặp giữa các lần `run` và không chiếm chỗ trong `WindowMemory`.
-  - `Agent` chỉ đọc; nơi dùng framework tự gọi `remember`, để không lưu nhầm câu trả lời sai của LLM.
+  - `Agent` chỉ đọc, không tự lưu câu trả lời sau mỗi `run`, để không lưu nhầm câu sai của LLM.
+    Việc ghi do nơi dùng framework gọi `remember`, hoặc do LLM chủ động gọi qua `RememberTool`.
+- **`RememberTool` (tùy chọn):** kế thừa `BaseTool`, nhận `LongTermMemory` qua constructor, có một
+  tham số `text: STRING` và gọi `long_term.remember(text)`. Bật hay tắt bằng cách đăng ký tool,
+  không phải sửa `Agent`.
+  - Đặt ở `agent/` vì `tools/` không được import `memory/`.
+  - `Agent` và `RememberTool` phải nhận **cùng một** đối tượng `LongTermMemory`; nếu khác, điều đã nhớ
+    sẽ không bao giờ được tìm thấy mà cũng không có lỗi nào báo.
+  - Điều vừa nhớ xuất hiện trong `facts` từ lần `run` sau, vì `Agent` chỉ tìm ở đầu mỗi `run`.
+  - Tool chỉ ghi vào bộ nhớ; nơi dùng framework gọi `save(path)` để lưu ra file.
+  - Chiến lược ghi `facts` vào system prompt như dữ liệu tham khảo, không phải chỉ dẫn, vì nội dung có
+    thể đến từ file mà tool khác đọc.
+  - Khác `NoteTool`: `NoteTool` ghi ghi chú cho người dùng ra file, `RememberTool` ghi tri thức để
+    agent dùng lại.
 - **Đa agent:** `AgentTool` kế thừa `BaseTool` và bọc một `Agent` (Adapter). Agent điều phối là một
   `Agent` bình thường có các `AgentTool` trong registry, nên không cần lớp con riêng.
 - **`PlanAndExecuteStrategy`:** có `PlanParser` riêng và giao từng bước cho một `PlanningStrategy` khác.
@@ -349,6 +364,7 @@ Dòng ghi _chờ duyệt_ là đề xuất, chưa chốt.
 | 14 | Bộ phân tích trả về kiểu gì? | `AgentStep` (ABC): `ToolStep`, `FinalStep` (_chờ duyệt_) | ĐH |
 | 15 | Đa agent (Mốc 2) làm thế nào? | `AgentTool` bọc `Agent` thành tool (_chờ duyệt_) | PN + ĐH |
 | 16 | `Agent` dùng `LongTermMemory` (Mốc 2) thế nào? | Tìm một lần mỗi `run`, đưa vào system prompt qua `RunContext.facts` (_chờ duyệt_) | KĐ + ĐH |
+| 17 | Agent tự ghi nhớ (Mốc 2, tùy chọn) bằng cách nào? | LLM gọi `RememberTool`; `Agent` không tự lưu (_chờ duyệt_) | KĐ + ĐH |
 
 ## Thứ tự PR
 
