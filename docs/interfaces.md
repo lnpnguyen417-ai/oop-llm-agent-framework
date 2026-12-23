@@ -17,7 +17,7 @@ src/mini_agent/
   llm/             # KĐ: LLM (ABC), FakeLLM, OllamaLLM (Mốc 2)
   memory/          # KĐ: Memory (ABC), ConversationMemory, WindowMemory, LongTermMemory (Mốc 2)
   tools/           # PN: ToolParam, BaseTool (ABC), ToolRegistry, các tool cụ thể
-  tracing.py       # PN: Tracer (Protocol), TraceEvent, TraceSpan, ListTracer, NullTracer
+  tracing.py       # PN: Tracer (Protocol), TraceEvent, TraceSpan, ListTracer, NullTracer, CallbackTracer
   agent/           # ĐH: Agent, RunContext, PlanningStrategy (ABC), ReActStrategy, ReActParser,
                    #     AgentStep (ABC), ToolStep, FinalStep,
                    #     AgentTool, RememberTool (Mốc 2)
@@ -176,20 +176,27 @@ class Tracer(Protocol):
 
 - `to_dict()` phải đổi `args` về `dict(self.args)`, vì `json.dumps` và `dataclasses.asdict`
   không xử lý được `MappingProxyType`.
+- `TraceEvent` cài `__lt__` so sánh theo `started_at` để sắp xếp sự kiện theo thời gian.
 - `ListTracer`: giữ sự kiện trong bộ nhớ; `record(event)`, `events` (property, trả về bản sao).
 - `NullTracer`: `record` không làm gì, dùng khi không cần ghi vết. Nhờ vậy `tracer` luôn có giá trị,
   không phải kiểm tra `None` ở từng bước.
-- Cả hai không kế thừa `Tracer`.
-- `TraceSpan(tracer, step, kind, name, args)` là context manager bọc một lời gọi: `__enter__` bắt đầu
-  đo giờ, `set_result(result)` ghi kết quả, `__exit__` tạo `TraceEvent` rồi gọi `record`. Nếu có
+- `CallbackTracer(callback)`: gọi `callback(event)` mỗi khi `record(event)` được gọi
+  (đáp ứng yêu cầu truyền hàm làm tham số).
+- Các lớp trên không kế thừa `Tracer`.
+- `TraceSpan(tracer, step, kind, name, args)` là context manager bọc một lời gọi: `__enter__` lưu
+  mốc `time.time()` (cho `started_at`) và mốc `time.perf_counter()` (cho `duration`),
+  `set_result(result)` ghi kết quả, `__exit__` tạo `TraceEvent` rồi gọi `record`. Nếu có
   exception thì ghi vào `error` và **không** nuốt lỗi.
 - `Agent` nhận `tracer: Tracer` qua constructor rồi đưa vào `RunContext`. Chiến lược mở `TraceSpan`
   quanh mỗi lời gọi LLM, `ToolStep` mở quanh mỗi lần chạy tool, nên lời gọi lỗi cũng được ghi.
-- Mốc 2: `CompositeTracer` chuyển sự kiện tới nhiều tracer, để vừa lưu vừa in ra màn hình.
 - Dùng `Protocol` thay vì ABC vì nơi gọi chỉ cần một khả năng (`record`), các cài đặt không có
   mã chung. Lớp nào có `record` đúng chữ ký đều dùng được, kể cả tracer giả trong test.
-- Mốc 1 cần `Tracer`, `TraceEvent`, `TraceSpan`, `ListTracer`, `NullTracer` (đề yêu cầu có `Protocol` ở Mốc 1).
-  Xuất vết ra file để Mốc 2.
+- Mốc 1 cần `Tracer`, `TraceEvent`, `TraceSpan`, `ListTracer`, `NullTracer`, `CallbackTracer`
+  (đề yêu cầu có `Protocol` ở Mốc 1).
+- Mốc 2:
+  - `CompositeTracer`: chuyển sự kiện tới nhiều tracer, để vừa lưu vừa in ra màn hình.
+  - `ExecutionTrace`: kế thừa `ListTracer` và `JsonMixin` để lưu/tải vết ra file; cài toán tử
+    `__add__` để gộp hai trace và sắp xếp lại sự kiện bằng `__lt__`.
 
 ## 8. Tool (`tools/`)
 
@@ -201,12 +208,15 @@ class BaseTool(ABC):
     def description(self) -> str: ...
     @property
     def params(self) -> tuple[ToolParam, ...]: ...
-    @abstractmethod
     def run(self, args: Mapping[str, Any]) -> str: ...
+    def _validate(self, args: Mapping[str, Any]) -> None: ...
+    @abstractmethod
+    def _execute(self, args: Mapping[str, Any]) -> str: ...
 
 class ToolRegistry:
     def register(self, tool: BaseTool) -> None: ...
     def get(self, tool_name: str) -> BaseTool: ...
+    def list_tools(self, key: Callable[[BaseTool], str] | None = None) -> list[BaseTool]: ...
     def describe_all(self) -> list[str]: ...
     # __len__, __iter__ (duyệt BaseTool), __contains__ (theo tên)
 ```
@@ -215,14 +225,17 @@ class ToolRegistry:
 |---|---|
 | `ToolParam` | `@dataclass(frozen=True)`: `name: str`, `type: ParamType`, `description: str`, `required: bool = True` |
 | `ParamType` | `enum.StrEnum`: `STRING`, `INTEGER`, `NUMBER`, `BOOLEAN` |
-| `run` | Kiểm tra `args` theo `params` trước khi chạy; thiếu, thừa hoặc sai kiểu thì báo `InvalidToolArgsError` |
+| `run` | Hàm cụ thể (Template Method): gọi `_validate(args)`, rồi gọi `_execute(args)`, và bọc lỗi lạ thành `ToolError` |
+| `_validate` | Kiểm tra `args` theo `params`; thiếu, thừa hoặc sai kiểu thì báo `InvalidToolArgsError` |
+| `_execute` | `@abstractmethod`; lớp con cài đặt logic thực thi sau khi tham số đã hợp lệ |
 | `register` | Trùng tên thì báo `ValueError` |
 | `get` | Không có tool thì báo `ToolNotFoundError` |
+| `list_tools` | Trả về bản sao danh sách tool, có tham số `key=` tùy chọn để sắp xếp |
 | `describe_all` | Mỗi tool một chuỗi gồm tên, mô tả và các tham số, để đưa vào system prompt |
 
 - `params` dùng cho cả việc mô tả tool với LLM và việc kiểm tra `args`, nên hai bên không lệch nhau.
 - Tool chỉ để lọt ra ngoài lỗi thuộc `ToolError`; lỗi khác (ví dụ `ZeroDivisionError`) được
-  bọc lại bằng `raise ToolError(...) from exc`.
+  `BaseTool.run` bọc lại bằng `raise ToolError(...) from exc`.
 - Mốc 2: `ToolFactory` tạo `ToolRegistry` từ file cấu hình. Factory tra hàm tạo tool trong một `dict`
   theo tên loại (`register(kind, builder)`), không dùng chuỗi `if/elif`.
 
