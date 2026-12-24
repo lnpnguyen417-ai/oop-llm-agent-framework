@@ -7,7 +7,6 @@ skinparam packageStyle rectangle
 skinparam roundcorner 6
 skinparam nodesep 35
 skinparam ranksep 55
-scale max 3800 width
 
 ' ============================== AGENT ==============================
 package "agent" {
@@ -77,6 +76,11 @@ package "agent" {
     + ~__init__(agent: Agent, description: str): None
     # _execute(args: Mapping[str, Any]): str
   }
+  class RememberTool <<M2>> {
+    - _long_term: LongTermMemory
+    + ~__init__(long_term: LongTermMemory): None
+    # _execute(args: Mapping[str, Any]): str
+  }
 }
 
 ' ============================== TOOLS ==============================
@@ -101,13 +105,10 @@ package "tools" {
     + name: str <<property>>
     + description: str <<property>>
     + params: tuple[ToolParam, ...] <<property>>
-    + {abstract} run(args: Mapping[str, Any]): str
-    + ~__str__(): str
-  }
-  abstract class ValidatedTool {
     + run(args: Mapping[str, Any]): str
     # _validate(args: Mapping[str, Any]): None
     # {abstract} _execute(args: Mapping[str, Any]): str
+    + ~__str__(): str
   }
   class CalculatorTool {
     + ~__init__(): None
@@ -189,7 +190,6 @@ package "memory" {
     + messages(): list[Message]
     + clear(): None
     + recent(n: int): Iterator[Message]
-    + filter(predicate: Callable[[Message], bool]): list[Message]
     + ~__len__(): int
     + ~__iter__(): Iterator[Message]
     + ~__contains__(item: object): bool
@@ -245,6 +245,7 @@ package "tracing" {
     - _args: Mapping[str, Any]
     - _result: str
     - _started_at: float
+    - _perf_start: float
     + ~__init__(tracer: Tracer, step: int, kind: EventKind,\n  name: str, args: Mapping[str, Any]): None
     + set_result(result: str): None
     + ~__enter__(): Self
@@ -349,12 +350,12 @@ PlanningStrategy <|-- ReActStrategy
 PlanningStrategy <|-- PlanAndExecuteStrategy
 AgentStep <|-- ToolStep
 AgentStep <|-- FinalStep
-BaseTool <|-- ValidatedTool
-ValidatedTool <|-- CalculatorTool
-ValidatedTool <|-- ExchangeRateTool
-ValidatedTool <|-- FileSearchTool
-ValidatedTool <|-- NoteTool
-ValidatedTool <|-- AgentTool
+BaseTool <|-- CalculatorTool
+BaseTool <|-- ExchangeRateTool
+BaseTool <|-- FileSearchTool
+BaseTool <|-- NoteTool
+BaseTool <|-- AgentTool
+BaseTool <|-- RememberTool
 LLM <|-- FakeLLM
 LLM <|-- OllamaLLM
 Memory <|-- ConversationMemory
@@ -389,7 +390,7 @@ ReActStrategy "1" *-- "1" ReActParser : owns
 PlanAndExecuteStrategy "1" *-- "1" PlanParser : owns
 
 ' ============================= AGGREGATION ==============================
-' Phần được truyền từ ngoài vào, có thể dùng chung.
+' Tập hợp chứa các phần tử (collection/container); association là cộng tác viên được giữ tham chiếu.
 BaseTool "0..*" o-- "0..*" ToolParam : declares
 ToolRegistry "0..*" o-- "0..*" BaseTool : holds
 ConversationMemory "0..*" o-- "0..*" Message : holds
@@ -410,6 +411,7 @@ RunContext "0..*" --> "1" Tracer
 PlanAndExecuteStrategy "0..*" --> "1" PlanningStrategy : executes steps with
 ToolStep "0..*" --> "1" ToolCall : carries
 AgentTool "0..*" --> "1" Agent : wraps
+RememberTool "0..*" --> "1" LongTermMemory : writes to
 TraceSpan "0..*" --> "1" Tracer : records to
 Message "0..*" --> "1" Role : has
 ToolParam "0..*" --> "1" ParamType : has
@@ -436,10 +438,16 @@ ToolFactory ..> BaseTool : <<create>>
 ReActStrategy ..> MaxStepsExceededError : <<raise>>
 ReActParser ..> ParseError : <<raise>>
 ToolRegistry ..> ToolNotFoundError : <<raise>>
-ValidatedTool ..> InvalidToolArgsError : <<raise>>
+BaseTool ..> InvalidToolArgsError : <<raise>>
 ToolStep ..> ToolError : <<catch>>
 ReActStrategy ..> ParseError : <<catch>>
 FakeLLM ..> ScriptExhaustedError : <<raise>>
+BaseTool ..> ToolError : <<raise>>
+OllamaLLM ..> LLMError : <<raise>>
+PlanAndExecuteStrategy ..> LLM : plans with
+PlanAndExecuteStrategy ..> TraceSpan : <<create>>
+PlanParser ..> ParseError : <<raise>>
+PlanAndExecuteStrategy ..> ParseError : <<catch>>
 
 note bottom of Agent
   run(): thêm câu hỏi vào memory, rồi duyệt
