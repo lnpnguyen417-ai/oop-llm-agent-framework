@@ -2,10 +2,19 @@
 
 import pytest
 
-from mini_agent.errors import AgentError, LLMError, ScriptExhaustedError
+from mini_agent.errors import (
+    AgentError,
+    LLMError,
+    MaxStepsExceededError,
+    ParseError,
+    ScriptExhaustedError,
+)
 
 
-@pytest.mark.parametrize("error_type", [LLMError, ScriptExhaustedError])
+@pytest.mark.parametrize(
+    "error_type",
+    [LLMError, ScriptExhaustedError, ParseError, MaxStepsExceededError],
+)
 def test_subclass_is_caught_as_agent_error(error_type: type[AgentError]) -> None:
     with pytest.raises(AgentError):
         raise error_type("boom")
@@ -15,6 +24,21 @@ def test_script_exhausted_is_caught_as_llm_error() -> None:
     """Verify that ScriptExhaustedError is caught as LLMError."""
     with pytest.raises(LLMError):
         raise ScriptExhaustedError("boom")
+
+
+@pytest.mark.parametrize(
+    ("error_type", "other_type"),
+    [
+        (ParseError, LLMError),
+        (ParseError, MaxStepsExceededError),
+        (MaxStepsExceededError, ParseError),
+    ],
+)
+def test_agent_layer_errors_are_independent(
+    error_type: type[AgentError], other_type: type[AgentError]
+) -> None:
+    """Verify that catching one error does not swallow an unrelated one."""
+    assert not issubclass(error_type, other_type)
 
 
 def test_error_keeps_message() -> None:
