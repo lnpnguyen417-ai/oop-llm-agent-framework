@@ -4,7 +4,8 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterator
 
 from mini_agent.agent.context import RunContext
-from mini_agent.messages import Message, Role
+from mini_agent.messages import Message, Role, ToolCall
+from mini_agent.tracing import EventKind, TraceSpan
 
 
 class AgentStep(ABC):
@@ -41,3 +42,20 @@ class FinalStep(AgentStep):
     def run(self, context: RunContext, step: int) -> Iterator[Message]:
         """Yield the answer as one assistant message."""
         yield Message(Role.ASSISTANT, self._answer)
+
+
+class ToolStep(AgentStep):
+    """The LLM asked for a tool."""
+
+    def __init__(self, text: str, call: ToolCall) -> None:
+        self._text = text
+        self._call = call
+
+    def run(self, context: RunContext, step: int) -> Iterator[Message]:
+        """Yield the LLM's request, run the tool, then yield its result."""
+        yield Message(Role.ASSISTANT, self._text)
+        name, args = self._call.tool_name, self._call.args
+        with TraceSpan(context.tracer, step, EventKind.TOOL, name, args) as span:
+            result = context.registry.get(name).run(args)
+            span.set_result(result)
+        yield Message(Role.TOOL, result, name=name)
