@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from mini_agent.agent.context import RunContext
 from mini_agent.agent.parser import ACTION, ACTION_INPUT, FINAL_ANSWER, ReActParser
 from mini_agent.agent.strategy import PlanningStrategy
-from mini_agent.errors import MaxStepsExceededError
+from mini_agent.errors import MaxStepsExceededError, ParseError
 from mini_agent.messages import Message, Role
 from mini_agent.tracing import EventKind, TraceSpan
 
@@ -49,7 +49,13 @@ class ReActStrategy(PlanningStrategy):
     def iter_steps(self, context: RunContext) -> Iterator[Message]:
         """Yield the messages of each step until the answer is found."""
         for number in range(1, self._max_steps + 1):
-            step = self._parser.parse(self._ask_llm(context, number))
+            text = self._ask_llm(context, number)
+            try:
+                step = self._parser.parse(text)
+            except ParseError as exc:
+                yield Message(Role.ASSISTANT, text)
+                yield Message(Role.USER, f"Invalid reply: {exc}")
+                continue
             yield from step.run(context, number)
             if step.is_final:
                 return

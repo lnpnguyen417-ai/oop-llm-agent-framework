@@ -7,7 +7,7 @@ import pytest
 from mini_agent.agent.context import RunContext
 from mini_agent.agent.react import ReActStrategy
 from mini_agent.agent.strategy import PlanningStrategy
-from mini_agent.errors import MaxStepsExceededError
+from mini_agent.errors import MaxStepsExceededError, ScriptExhaustedError
 from mini_agent.llm.fake import FakeLLM
 from mini_agent.memory.window import WindowMemory
 from mini_agent.messages import Message, Role
@@ -137,3 +137,31 @@ def test_calls_are_traced_in_order(context: RunContext, tracer: ListTracer) -> N
         (2, EventKind.LLM, "fake"),
     ]
     assert tracer.events[0].result == ACTION
+
+
+def test_malformed_reply_is_sent_back(context: RunContext) -> None:
+    """Verify that the LLM sees its mistake and can recover."""
+    llm = FakeLLM(["It is hi.", ANSWER])
+    messages = run(ReActStrategy(), replace(context, llm=llm))
+    assert [m.role for m in messages] == [Role.ASSISTANT, Role.USER, Role.ASSISTANT]
+    assert messages[0].content == "It is hi."
+    assert "Final Answer:" in messages[1].content
+    assert messages[2].content == "hi"
+    assert llm.calls[1][-2:] == messages[:2]
+
+
+def test_malformed_replies_use_up_steps(context: RunContext) -> None:
+    """Verify that an LLM that never follows the format cannot loop forever."""
+    llm = FakeLLM(["It is hi."] * 3)
+    with pytest.raises(MaxStepsExceededError):
+        run(ReActStrategy(max_steps=2), replace(context, llm=llm))
+    assert llm.remaining == 1
+
+
+def test_llm_errors_are_not_caught(context: RunContext, tracer: ListTracer) -> None:
+    """Verify that a failing LLM stops the run but still leaves a trace."""
+    with pytest.raises(ScriptExhaustedError):
+        run(ReActStrategy(), replace(context, llm=FakeLLM([])))
+    [event] = tracer.events
+    assert event.error is not None
+
