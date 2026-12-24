@@ -122,6 +122,8 @@ WindowMemory         max_messages: property, kiểm tra >= 2
   - `max_messages` không tính tin `SYSTEM` đầu.
   - Sau khi cắt, nếu tin còn lại đầu tiên là `TOOL` thì bỏ luôn, vì tin `Action` của nó đã mất.
     Do đó giới hạn tối thiểu là 2: đủ cho một cặp `Action` và kết quả tool.
+  - Câu hỏi của người dùng cũng có thể bị cắt giữa một lần `run`; chiến lược xử lý việc này (mục 9).
+    Muốn giữ đủ mọi bước của một lần `run` thì chọn `max_messages >= 2 * max_steps`.
 - `LongTermMemory` (Mốc 2) là lớp riêng, **không** kế thừa `Memory`:
   `remember(text: str) -> None` và `search(query: str, limit: int = 5) -> list[str]`. Nó lưu
   tri thức chứ không lưu hội thoại, nên `messages()` vô nghĩa với nó. Ép kế thừa sẽ vi phạm LSP.
@@ -248,6 +250,7 @@ class RunContext:
     memory: Memory
     registry: ToolRegistry
     tracer: Tracer
+    query: str
 
 class PlanningStrategy(ABC):
     @abstractmethod
@@ -286,7 +289,13 @@ class Agent:
     `context.memory.messages()` ở mỗi bước nên luôn thấy lịch sử mới nhất.
   - Tin cuối cùng là `ASSISTANT` chứa câu trả lời; `Agent.run` trả về `content` của tin đó.
   - Câu hỏi đã có sẵn trong memory khi `iter_steps` bắt đầu.
-- `RunContext` gom bốn thành phần luôn đi cùng nhau, nên thêm một thành phần không phải sửa chữ ký
+- **Giữ câu hỏi trong prompt:** `Agent.run(query)` đặt câu hỏi vào `RunContext.query`. Khi dựng prompt,
+  nếu `context.memory.messages()` không còn `Message(Role.USER, context.query)` (ví dụ đã bị
+  `WindowMemory` cắt), chiến lược chèn lại tin này ngay sau system prompt.
+  - Chỉ chèn vào danh sách gửi cho LLM, **không** ghi vào memory.
+  - Không để `WindowMemory` tự ghim tin `USER` mới nhất, vì thông báo `ParseError` cũng là tin `USER`
+    nên memory không phân biệt được đâu là câu hỏi.
+- `RunContext` gom các thành phần luôn đi cùng nhau trong một lần `run`, nên thêm một thành phần không phải sửa chữ ký
   của mọi chiến lược.
 - Bộ phân tích trả về `AgentStep` thay vì `ToolCall | FinalAnswer`: vòng lặp chỉ gọi `step.run(...)`,
   không cần `isinstance` để phân biệt hai trường hợp.
@@ -344,6 +353,7 @@ Mỗi bước trong `ReActStrategy.iter_steps(context)`:
 ```
 Chiến lược (ĐH)                     LLM (KĐ)      Tools (PN)      Memory (KĐ)
   msgs = [system_prompt, *memory.messages()] ───────────────────────▶
+         (chèn lại câu hỏi sau system_prompt nếu đã bị cắt)
   text = llm.generate(msgs) ────────▶                (trong TraceSpan)
   step = parser.parse(text)     → AgentStep
   yield từng Message của step.run(context, số_bước)
@@ -375,6 +385,7 @@ Tầng agent chỉ thấy kiểu `LLM`, `Memory` và `Tracer`; cài đặt cụ 
 | 15 | Đa agent (Mốc 2) làm thế nào? | `AgentTool` bọc `Agent` thành tool | PN + ĐH |
 | 16 | `Agent` dùng `LongTermMemory` (Mốc 2) thế nào? | Tìm một lần mỗi `run`, đưa vào system prompt qua `RunContext.facts` | KĐ + ĐH |
 | 17 | Agent tự ghi nhớ (Mốc 2, tùy chọn) bằng cách nào? | LLM gọi `RememberTool`; `Agent` không tự lưu | KĐ + ĐH |
+| 18 | Câu hỏi bị `WindowMemory` cắt giữa một lần `run` thì sao? | Chiến lược chèn lại từ `RunContext.query`, như mục 9 | KĐ + ĐH |
 
 ## Thứ tự PR
 
