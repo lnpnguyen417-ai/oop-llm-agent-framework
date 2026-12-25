@@ -1,9 +1,10 @@
 """Tracing protocol, events, and span recorder for agent runs."""
 
+import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from types import MappingProxyType
+from types import MappingProxyType, TracebackType
 from typing import Any, Protocol, Self
 
 from mini_agent.mixins import JsonMixin, ReprMixin
@@ -118,4 +119,53 @@ class CallbackTracer:
         self._callback(event)
 
 
+class TraceSpan:
+    """Context manager that times one LLM or tool call and records a TraceEvent."""
+
+    def __init__(
+        self,
+        tracer: Tracer,
+        step: int,
+        kind: EventKind,
+        name: str,
+        args: Mapping[str, Any],
+    ) -> None:
+        self._tracer = tracer
+        self._step = step
+        self._kind = kind
+        self._name = name
+        self._args = args
+        self._result = ""
+        self._started_at = 0.0
+        self._perf_start = 0.0
+
+    def set_result(self, result: str) -> None:
+        """Store the textual result returned by the traced call."""
+        self._result = result
+
+    def __enter__(self) -> Self:
+        self._started_at = time.time()
+        self._perf_start = time.perf_counter()
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        duration = time.perf_counter() - self._perf_start
+        error = str(exc) if exc is not None else None
+        result = "" if exc is not None else self._result
+        event = TraceEvent(
+            step=self._step,
+            kind=self._kind,
+            name=self._name,
+            args=self._args,
+            result=result,
+            started_at=self._started_at,
+            duration=duration,
+            error=error,
+        )
+        self._tracer.record(event)
 
