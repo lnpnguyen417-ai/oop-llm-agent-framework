@@ -96,3 +96,26 @@ def test_tool_call_is_traced(
     assert event.args == {"text": "hi"}
     assert event.result == "hi"
     assert event.error is None
+
+
+@pytest.mark.parametrize(
+    ("call", "reason"),
+    [
+        (ToolCall("search", {"text": "hi"}), "'search' not found"),
+        (ToolCall("echo", {}), "Missing required argument 'text'"),
+    ],
+    ids=["unknown tool", "wrong arguments"],
+)
+def test_tool_error_is_reported_and_traced(
+    call: ToolCall, reason: str, context: RunContext, tracer: ListTracer
+) -> None:
+    """Verify that the LLM reads the error and the trace keeps it."""
+    request, reply = ToolStep(ACTION_TEXT, call).run(context, step=1)
+    assert request == Message(Role.ASSISTANT, ACTION_TEXT)
+    assert (reply.role, reply.name) == (Role.TOOL, call.tool_name)
+    assert reply.content.startswith("Error: ")
+    assert reason in reply.content
+    [event] = tracer.events
+    assert event.result == ""
+    assert event.error is not None
+    assert reason in event.error

@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterator
 
 from mini_agent.agent.context import RunContext
+from mini_agent.errors import ToolError
 from mini_agent.messages import Message, Role, ToolCall
 from mini_agent.tracing import EventKind, TraceSpan
 
@@ -52,10 +53,16 @@ class ToolStep(AgentStep):
         self._call = call
 
     def run(self, context: RunContext, step: int) -> Iterator[Message]:
-        """Yield the LLM's request, run the tool, then yield its result."""
+        """Yield the LLM's request, run the tool, then yield its result.
+
+        A tool error becomes the result, so the LLM can read it and try again.
+        """
         yield Message(Role.ASSISTANT, self._text)
         name, args = self._call.tool_name, self._call.args
-        with TraceSpan(context.tracer, step, EventKind.TOOL, name, args) as span:
-            result = context.registry.get(name).run(args)
-            span.set_result(result)
+        try:
+            with TraceSpan(context.tracer, step, EventKind.TOOL, name, args) as span:
+                result = context.registry.get(name).run(args)
+                span.set_result(result)
+        except ToolError as exc:
+            result = f"Error: {exc}"
         yield Message(Role.TOOL, result, name=name)

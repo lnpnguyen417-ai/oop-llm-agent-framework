@@ -165,3 +165,11 @@ def test_llm_errors_are_not_caught(context: RunContext, tracer: ListTracer) -> N
     [event] = tracer.events
     assert event.error is not None
 
+
+def test_llm_can_recover_from_a_tool_error(context: RunContext) -> None:
+    """Verify that a failed call does not stop the loop."""
+    llm = FakeLLM(["Action: search\nAction Input: {}", ACTION, ANSWER])
+    messages = run(ReActStrategy(), replace(context, llm=llm))
+    assert messages[1].content.startswith("Error: ")
+    assert llm.calls[1][-1] == messages[1]
+    assert messages[-1].content == "hi"
