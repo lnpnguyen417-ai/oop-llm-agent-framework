@@ -1,12 +1,12 @@
 """Tracing protocol, events, and span recorder for agent runs."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any, Self
+from typing import Any, Protocol, Self
 
-from mini_agent.mixins import JsonMixin
+from mini_agent.mixins import JsonMixin, ReprMixin
 
 
 class EventKind(StrEnum):
@@ -24,7 +24,7 @@ class TraceEvent(JsonMixin):
     kind: EventKind
     name: str
     # Mapping không hash được nên bỏ khỏi __hash__, vẫn giữ khi so sánh __eq__.
-    args: Mapping[str, Any] = field(hash=False) 
+    args: Mapping[str, Any] = field(hash=False)
     result: str
     started_at: float
     duration: float
@@ -71,6 +71,51 @@ class TraceEvent(JsonMixin):
         )
 
 
+class Tracer(Protocol):
+    """Structural interface for anything that can record trace events."""
+
+    def record(self, event: TraceEvent) -> None:
+        """Store or forward one trace event."""
 
 
-    
+class ListTracer(ReprMixin):
+    """Keep recorded trace events in memory."""
+
+    def __init__(self, events: Iterable[TraceEvent] = ()) -> None:
+        self._events: list[TraceEvent] = list(events)
+
+    def record(self, event: TraceEvent) -> None:
+        """Append one event to the internal list."""
+        self._events.append(event)
+
+    @property
+    def events(self) -> list[TraceEvent]:
+        """Return a copy of all recorded events."""
+        return list(self._events)
+
+    def __len__(self) -> int:
+        return len(self._events)
+
+    def __iter__(self) -> Iterator[TraceEvent]:
+        return iter(self._events)
+
+
+class NullTracer:
+    """Do-nothing tracer used when tracing is disabled."""
+
+    def record(self, event: TraceEvent) -> None:
+        """Ignore the event."""
+
+
+class CallbackTracer:
+    """Forward every recorded event to a user-supplied callback."""
+
+    def __init__(self, callback: Callable[[TraceEvent], None]) -> None:
+        self._callback = callback
+
+    def record(self, event: TraceEvent) -> None:
+        """Invoke the callback with the recorded event."""
+        self._callback(event)
+
+
+
