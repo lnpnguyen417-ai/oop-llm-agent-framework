@@ -1,12 +1,14 @@
 """Tests for tracing events, tracers, and TraceSpan."""
 
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
+from pathlib import Path
 
 import pytest
 
 from mini_agent.tracing import (
     CallbackTracer,
     EventKind,
+    ExecutionTrace,
     ListTracer,
     NullTracer,
     TraceEvent,
@@ -167,3 +169,54 @@ def test_trace_span_records_error_without_swallowing() -> None:
     assert event.step == 2
     assert event.result == ""
     assert event.error == "oops, something went sideways"
+
+
+def test_trace_span_keeps_args_from_before_the_call() -> None:
+    """Verify that a tool changing its nested input does not alter the trace."""
+    tracer = ListTracer()
+    tags = ["a"]
+    with TraceSpan(tracer, 1, EventKind.TOOL, "search", {"tags": tags}):
+        tags.append("b")
+    assert tracer.events[0].args == {"tags": ["a"]}
+
+
+def test_adding_traces_merges_events_by_time(sample_event: TraceEvent) -> None:
+    """Verify that + sorts the events and leaves both traces unchanged."""
+    later = replace(sample_event, started_at=2000.0)
+    first, second = ExecutionTrace([later]), ExecutionTrace([sample_event])
+    assert (first + second).events == [sample_event, later]
+    assert (len(first), len(second)) == (1, 1)
+
+
+def test_adding_something_else_raises_type_error() -> None:
+    """Verify that only traces can be merged."""
+    with pytest.raises(TypeError):
+        ExecutionTrace() + 1
+
+
+def test_execution_trace_file_round_trip(
+    sample_event: TraceEvent, tmp_path: Path
+) -> None:
+    """Verify that a saved trace can be loaded back."""
+    path = tmp_path / "trace.json"
+    ExecutionTrace([sample_event]).save(path)
+    assert ExecutionTrace.load(path).events == [sample_event]
+
+
+def test_execution_trace_str_shows_results_and_errors(
+    sample_event: TraceEvent,
+) -> None:
+    """Verify one readable line per event."""
+    failed = replace(sample_event, step=2, result="", error="boom")
+    assert str(ExecutionTrace([sample_event, failed])).splitlines() == [
+        "[1] tool calculator (0.050s): 3810000",
+        "[2] tool calculator (0.050s): Error: boom",
+    ]
+
+
+def test_tracers_and_span_have_a_readable_repr() -> None:
+    """Verify the repr built by ReprMixin."""
+    assert repr(NullTracer()) == "NullTracer()"
+    assert repr(CallbackTracer(print)).startswith("CallbackTracer(callback=")
+    span = TraceSpan(NullTracer(), 1, EventKind.LLM, "fake", {})
+    assert repr(span).startswith("TraceSpan(tracer=NullTracer(), step=1")

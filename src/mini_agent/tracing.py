@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType, TracebackType
@@ -36,7 +37,7 @@ class TraceEvent(JsonMixin):
             raise ValueError("step must be at least 1")
         if self.duration < 0:
             raise ValueError("duration must be non-negative")
-        object.__setattr__(self, "args", MappingProxyType(dict(self.args)))
+        object.__setattr__(self, "args", MappingProxyType(deepcopy(dict(self.args))))
 
     def __lt__(self, other: object) -> bool:
         if not isinstance(other, TraceEvent):
@@ -55,7 +56,6 @@ class TraceEvent(JsonMixin):
             "duration": self.duration,
             "error": self.error,
         }
-
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Self:
@@ -101,14 +101,40 @@ class ListTracer(ReprMixin):
         return iter(self._events)
 
 
-class NullTracer:
+class ExecutionTrace(ListTracer, JsonMixin):
+    """A trace that can be saved, loaded and merged with another one."""
+
+    def __add__(self, other: object) -> "ExecutionTrace":
+        """Return a new trace with the events of both, sorted by start time."""
+        if not isinstance(other, ExecutionTrace):
+            return NotImplemented
+        return ExecutionTrace(sorted([*self, *other]))
+
+    def __str__(self) -> str:
+        return "\n".join(
+            f"[{event.step}] {event.kind} {event.name} ({event.duration:.3f}s): "
+            f"{event.result if event.error is None else f'Error: {event.error}'}"
+            for event in self
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return all events as a JSON-serializable dictionary."""
+        return {"events": [event.to_dict() for event in self]}
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> Self:
+        """Restore a trace from the output of ``to_dict``."""
+        return cls(TraceEvent.from_dict(event) for event in data["events"])
+
+
+class NullTracer(ReprMixin):
     """Do-nothing tracer used when tracing is disabled."""
 
     def record(self, event: TraceEvent) -> None:
         """Ignore the event."""
 
 
-class CallbackTracer:
+class CallbackTracer(ReprMixin):
     """Forward every recorded event to a user-supplied callback."""
 
     def __init__(self, callback: Callable[[TraceEvent], None]) -> None:
@@ -119,7 +145,7 @@ class CallbackTracer:
         self._callback(event)
 
 
-class TraceSpan:
+class TraceSpan(ReprMixin):
     """Context manager that times one LLM or tool call and records a TraceEvent."""
 
     def __init__(
@@ -134,7 +160,8 @@ class TraceSpan:
         self._step = step
         self._kind = kind
         self._name = name
-        self._args = args
+        # Copy now: the tool may change nested values while it runs.
+        self._args = deepcopy(dict(args))
         self._result = ""
         self._started_at = 0.0
         self._perf_start = 0.0
@@ -168,4 +195,3 @@ class TraceSpan:
             error=error,
         )
         self._tracer.record(event)
-
