@@ -1,10 +1,9 @@
 # Giao diện giữa các tầng
 
-Mục tiêu: chốt **hợp đồng** giữa các tầng trước khi cài đặt, để mỗi người làm song song
-rồi ghép ở T3 mà không phải sửa phần của nhau. Tài liệu chỉ nêu kiểu dữ liệu và chữ ký;
-cách cài đặt do người phụ trách tự quyết.
+Tài liệu này là **hợp đồng** giữa các tầng, để mỗi người sửa phần của mình mà không làm hỏng
+phần của người khác. Tài liệu chỉ nêu kiểu dữ liệu và chữ ký; cách cài đặt do người phụ trách tự quyết.
 
-Trạng thái: **Đã chốt** (2026-12-22). Tóm tắt ở mục [Bảng quyết định](#bảng-quyết-định).
+Trạng thái: **Đã chốt** (2026-12-22).
 Muốn đổi một điểm nào thì mở PR sửa file này trước, rồi mới sửa mã.
 
 ## 0. Bố cục module
@@ -84,10 +83,6 @@ Quy ước:
 | Hash | `args` khai báo `field(hash=False)` vì mapping không hash được |
 | Nguồn | Bộ phân tích của chiến lược tạo ra từ `Action` và `Action Input` (JSON object) |
 
-Luồng: `ToolStep` (mục 9) giữ `ToolCall`, gọi `ToolRegistry` (mục 8) để tra tool theo `tool_name`,
-tool kiểm tra `args` rồi chạy. Kết quả trả về là `str`, được yield dưới dạng
-`Message(Role.TOOL, kết_quả, name=tool_name)` để `Agent` ghi vào lịch sử. Lỗi báo bằng `ToolError` (mục 9).
-
 ## 4. `FakeLLM` (`llm/fake.py`)
 
 - `FakeLLM(responses: Iterable[str])`: sao chép kịch bản vào danh sách nội bộ.
@@ -148,8 +143,6 @@ AgentError
  └─ MaxStepsExceededError           (ĐH)
 ```
 
-- KĐ tạo `errors.py` với `AgentError`, `LLMError`, `ScriptExhaustedError`.
-  PN và ĐH bổ sung lớp của mình qua PR.
 - `JsonMixin`: `to_json() -> str` và `@classmethod from_json(s)`. Mixin khai báo
   `to_dict()` và `from_dict()` là abstract để mypy kiểm tra được; lớp dùng mixin phải cài đặt. KĐ viết, dùng cho `Message`;
   PN dùng lại cho `TraceEvent`. Mốc 2 thêm `save(path)` và `@classmethod load(path)`.
@@ -193,8 +186,6 @@ class Tracer(Protocol):
   quanh mỗi lời gọi LLM, `ToolStep` mở quanh mỗi lần chạy tool, nên lời gọi lỗi cũng được ghi.
 - Dùng `Protocol` thay vì ABC vì nơi gọi chỉ cần một khả năng (`record`), các cài đặt không có
   mã chung. Lớp nào có `record` đúng chữ ký đều dùng được, kể cả tracer giả trong test.
-- Mốc 1 cần `Tracer`, `TraceEvent`, `TraceSpan`, `ListTracer`, `NullTracer`, `CallbackTracer`
-  (đề yêu cầu có `Protocol` ở Mốc 1).
 - Mốc 2:
   - `CompositeTracer`: chuyển sự kiện tới nhiều tracer, để vừa lưu vừa in ra màn hình.
   - `ExecutionTrace`: kế thừa `ListTracer` và `JsonMixin` để lưu/tải vết ra file; cài toán tử
@@ -227,7 +218,7 @@ class ToolRegistry:
 |---|---|
 | `ToolParam` | `@dataclass(frozen=True)`: `name: str`, `type: ParamType`, `description: str`, `required: bool = True` |
 | `ParamType` | `enum.StrEnum`: `STRING`, `INTEGER`, `NUMBER`, `BOOLEAN` |
-| `run` | Hàm cụ thể (Template Method): gọi `_validate(args)`, rồi gọi `_execute(args)`, và bọc lỗi lạ thành `ToolError` |
+| `run` | Hàm cụ thể (Template Method): gọi `_validate(args)`, rồi gọi `_execute(args)`. Chỉ để lọt ra ngoài lỗi thuộc `ToolError`; lỗi khác (ví dụ `ZeroDivisionError`) được bọc bằng `raise ToolError(...) from exc` |
 | `_validate` | Kiểm tra `args` theo `params`; thiếu, thừa hoặc sai kiểu thì báo `InvalidToolArgsError` |
 | `_execute` | `@abstractmethod`; lớp con cài đặt logic thực thi sau khi tham số đã hợp lệ |
 | `register` | Trùng tên thì báo `ValueError` |
@@ -236,8 +227,6 @@ class ToolRegistry:
 | `describe_all` | Mỗi tool một chuỗi gồm tên, mô tả và các tham số, để đưa vào system prompt |
 
 - `params` dùng cho cả việc mô tả tool với LLM và việc kiểm tra `args`, nên hai bên không lệch nhau.
-- Tool chỉ để lọt ra ngoài lỗi thuộc `ToolError`; lỗi khác (ví dụ `ZeroDivisionError`) được
-  `BaseTool.run` bọc lại bằng `raise ToolError(...) from exc`.
 - Mốc 2: `ToolFactory` tạo `ToolRegistry` từ file cấu hình. Factory tra hàm tạo tool trong một `dict`
   theo tên loại (`register(kind, builder)`), không dùng chuỗi `if/elif`.
 
@@ -363,32 +352,3 @@ Chiến lược (ĐH)                     LLM (KĐ)      Tools (PN)      Memory 
 
 Tầng agent chỉ thấy kiểu `LLM`, `Memory` và `Tracer`; cài đặt cụ thể được truyền qua constructor, ví dụ
 `Agent(llm=FakeLLM([...]), memory=ConversationMemory(), tracer=ListTracer(), ...)`.
-
-## Bảng quyết định
-
-| # | Câu hỏi | Quyết định | Người phụ trách |
-|---|---|---|---|
-| 1 | Mỗi bước ReAct chỉ gọi một tool? | Có | Cả nhóm |
-| 2 | `LLM.generate` trả `str` (phân tích ở chiến lược) hay đối tượng có cấu trúc? | `str` | KĐ + ĐH |
-| 3 | Tool trả kết quả `str` hay kiểu `ToolResult` riêng? | `str`, lỗi báo bằng `ToolError` | PN |
-| 4 | Các trường của `ToolCall` | `tool_name`, `args` | PN + ĐH |
-| 5 | Ai gọi `memory.add`? | Agent, với từng `Message` chiến lược yield | Cả nhóm |
-| 6 | Tên và vị trí exception gốc | `errors.AgentError` | Cả nhóm |
-| 7 | Định dạng văn bản ReAct (`Thought` / `Action` / `Action Input` / `Final Answer`) | Như mục 2, kèm quy ước | ĐH |
-| 8 | Ghi vết qua kiểu nào? | `Tracer` (Protocol), `TraceEvent` có `step`, `kind`, `error`, như mục 7; ghi qua `TraceSpan` | PN + ĐH |
-| 9 | Mô tả tham số của tool dạng gì? | `ToolParam` (dataclass frozen), như mục 8 | PN + ĐH |
-| 10 | Lỗi tool và lỗi parse xử lý thế nào? | Gửi lại cho LLM, tính vào số bước, như mục 9 | PN + ĐH |
-| 11 | Ai tạo system prompt? | Chiến lược, không ghi vào memory | ĐH |
-| 12 | Chữ ký `PlanningStrategy` và `Agent` | `iter_steps(context: RunContext)`, như mục 9 | ĐH |
-| 13 | `Memory.clear` là abstract; `WindowMemory` cắt tin thế nào? | Như mục 5 | KĐ |
-| 14 | Bộ phân tích trả về kiểu gì? | `AgentStep` (ABC): `ToolStep`, `FinalStep` | ĐH |
-| 15 | Đa agent (Mốc 2) làm thế nào? | `AgentTool` bọc `Agent` thành tool | PN + ĐH |
-| 16 | `Agent` dùng `LongTermMemory` (Mốc 2) thế nào? | Tìm một lần mỗi `run`, đưa vào system prompt qua `RunContext.facts` | KĐ + ĐH |
-| 17 | Agent tự ghi nhớ (Mốc 2, tùy chọn) bằng cách nào? | LLM gọi `RememberTool`; `Agent` không tự lưu | KĐ + ĐH |
-| 18 | Câu hỏi bị `WindowMemory` cắt giữa một lần `run` thì sao? | Chiến lược chèn lại từ `RunContext.query`, như mục 9 | KĐ + ĐH |
-
-## Thứ tự PR
-
-1. `feat/core-types`: `errors.py`, `mixins.py`, `messages.py` kèm test. Merge trước để PN và ĐH dùng.
-2. `feat/llm-memory`: `LLM`, `FakeLLM`, `Memory`, `ConversationMemory`, `WindowMemory` kèm test.
-3. Song song sau PR 1: tầng tool và `tracing.py` (PN), tầng agent với `FakeLLM` (ĐH).
