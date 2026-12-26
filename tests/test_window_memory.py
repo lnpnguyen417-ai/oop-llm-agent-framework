@@ -85,3 +85,10 @@ def test_clear_then_add_works() -> None:
     for message in (QUESTION, ACTION, RESULT):
         memory.add(message)
     assert memory.messages() == [ACTION, RESULT]
+
+
+def test_later_system_message_never_becomes_the_leading_one() -> None:
+    """Verify that trimming does not pin a system message by accident."""
+    memory = WindowMemory(2, [QUESTION, SYSTEM, ACTION])
+    memory.add(RESULT)
+    assert memory.messages() == [ACTION, RESULT]
