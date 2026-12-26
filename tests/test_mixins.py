@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Self
 
 import pytest
@@ -55,3 +56,11 @@ def test_missing_abstract_methods_raises_type_error() -> None:
 
     with pytest.raises(TypeError):
         Incomplete()  # type: ignore[abstract]
+
+
+def test_save_then_load_returns_equal_object(tmp_path: Path) -> None:
+    """Verify that a JSON file keeps the object, including Vietnamese text."""
+    path = tmp_path / "note.json"
+    note = Note("tỷ giá")
+    note.save(path)
+    assert Note.load(path) == note
