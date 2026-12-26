@@ -29,18 +29,20 @@ package "agent" {
     + memory: Memory
     + registry: ToolRegistry
     + tracer: Tracer
-    + facts: tuple[str, ...] = () <<M2>>
+    + query: str
+    {field} + facts: tuple[str, ...] = () <<M2>>
   }
   abstract class PlanningStrategy {
     + {abstract} iter_steps(context: RunContext): Iterator[Message]
   }
   class ReActStrategy {
-    + {static} DEFAULT_MAX_STEPS: int
+    + {static} DEFAULT_MAX_STEPS: int = 10
     - _max_steps: int
     - _parser: ReActParser
     + ~__init__(max_steps: int = DEFAULT_MAX_STEPS): None
     + max_steps: int <<property>>
     + iter_steps(context: RunContext): Iterator[Message]
+    - _ask_llm(context: RunContext, number: int): str
     - _build_prompt(context: RunContext): list[Message]
   }
   class PlanAndExecuteStrategy <<M2>> {
@@ -197,6 +199,7 @@ package "memory" {
     + from_dict(data: Mapping[str, Any]): Self <<classmethod>> <<M2>>
   }
   class WindowMemory {
+    + {static} MIN_MESSAGES: int = 2
     - _max_messages: int
     + ~__init__(max_messages: int, messages: Iterable[Message] = ()): None
     + max_messages: int <<property>>
@@ -429,6 +432,9 @@ ReActParser ..> FinalStep : <<create>>
 ReActParser ..> ToolCall : <<create>>
 ToolStep ..> TraceSpan : <<create>>
 ReActStrategy ..> TraceSpan : <<create>>
+ReActStrategy ..> LLM : calls
+ToolStep ..> ToolRegistry : looks up
+ToolStep ..> BaseTool : runs
 LLM ..> Message : reads
 Memory ..> Message
 Tracer ..> TraceEvent
