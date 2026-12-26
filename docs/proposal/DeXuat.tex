@@ -9,10 +9,11 @@
 \setmainfont{texgyretermes}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
   ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
 \setmonofont{texgyrecursor}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
-  ItalicFont=*-italic, BoldItalicFont=*-bolditalic, Scale=0.95]
+  ItalicFont=*-italic, BoldItalicFont=*-bolditalic, Scale=0.95,
+  Ligatures=NoCommon]
 
 % ---------- Bố cục ----------
-\usepackage[a4paper,margin=2.2cm,top=2cm,bottom=2.2cm]{geometry}
+\usepackage[a4paper,margin=2.2cm,top=2.2cm,bottom=2.2cm,headheight=15pt]{geometry}
 \usepackage{microtype}
 \usepackage{array,booktabs,tabularx}
 \usepackage[table]{xcolor}
@@ -20,6 +21,7 @@
 \usepackage{titlesec}
 \usepackage{fancyhdr}
 \usepackage{caption}
+\usepackage{needspace}
 \usepackage[hidelinks]{hyperref}
 
 \setlist{nosep,leftmargin=1.4em}
@@ -32,12 +34,11 @@
 \setlength{\parskip}{0.35em}
 \setlength{\parindent}{0pt}
 
-% ---------- Thông tin cần điền (tô vàng cho dễ thấy) ----------
-\newcommand{\fillin}[1]{\colorbox{yellow!45}{\strut #1}}
-\newcommand{\nhom}{\fillin{XX}}
-\newcommand{\truong}{\fillin{TÊN TRƯỜNG}}
-\newcommand{\khoa}{\fillin{TÊN KHOA}}
-\newcommand{\gv}{\fillin{Họ tên giảng viên}}
+% ---------- Thông tin chung ----------
+\newcommand{\nhom}{05}
+\newcommand{\truong}{TRƯỜNG ĐẠI HỌC KHOA HỌC TỰ NHIÊN}
+\newcommand{\khoa}{KHOA CÔNG NGHỆ THÔNG TIN}
+\newcommand{\gv}{Trần Duy Hoàng}
 \newcommand{\repo}{\url{https://github.com/lnpnguyen417-ai/oop-llm-agent-framework}}
 
 \pagestyle{fancy}
@@ -47,16 +48,17 @@
 \fancyhead[R]{\small Phương pháp lập trình hướng đối tượng (Python)}
 \fancyfoot[C]{\small \thepage}
 
-\hypersetup{pdftitle={Đề xuất đồ án: Mini Agent — Framework LLM agent},pdfauthor={Nhóm XX}}
+\hypersetup{pdftitle={Đề xuất đồ án: Mini Agent — Framework LLM agent},pdfauthor={Nhóm 05}}
 
 \begin{document}
+\renewcommand{\refname}{Tài liệu tham khảo}
 
 % ---------- Tiêu đề ----------
 \begin{center}
   {\small \truong \\ \khoa}\\[0.9em]
   {\Large\bfseries ĐỀ XUẤT ĐỒ ÁN CUỐI KỲ}\\[0.3em]
   {\large Mini Agent: framework LLM agent theo phong cách LangChain}\\[0.3em]
-  {\small Đề tài 8 · Phương pháp lập trình hướng đối tượng (Python) · HK1 2026--2027}\\[0.2em]
+  {\small Đề tài 8: Framework LLM agent · Phương pháp lập trình hướng đối tượng (Python) · HK1 2026--2027}\\[0.2em]
   {\small Nhóm \nhom{} · Giảng viên: \gv}
 \end{center}
 \vspace{0.3em}
@@ -66,13 +68,13 @@
 \begin{table}[h]
 \centering
 \caption{Thành viên và phạm vi phụ trách}
-\begin{tabularx}{\linewidth}{@{}c l l X@{}}
+\begin{tabularx}{\linewidth}{@{}c l l l X@{}}
 \toprule
-\textbf{STT} & \textbf{MSSV} & \textbf{Họ và tên} & \textbf{Phạm vi phụ trách} \\
+\textbf{STT} & \textbf{MSSV} & \textbf{Họ và tên} & \textbf{GitHub} & \textbf{Phạm vi phụ trách} \\
 \midrule
-1 & \fillin{MSSV} & \fillin{Họ tên (KĐ)} & Tầng LLM và bộ nhớ hội thoại \\
-2 & \fillin{MSSV} & \fillin{Họ tên (PN)} & Tầng công cụ (tool) và ghi vết \\
-3 & \fillin{MSSV} & \fillin{Họ tên (ĐH)} & Tầng agent, chiến lược lập kế hoạch và điều phối \\
+1 & 25122074 & Đào Minh Đăng Khoa & \texttt{dmdkhoa} & Tầng LLM và bộ nhớ \\
+2 & 25122054 & Lê Nguyễn Phúc Nguyên & \texttt{lnpnguyen417-ai} & Tầng công cụ (tool) và ghi vết \\
+3 & 25122069 & Nguyễn Đức Huy & \texttt{drake987-ai} & Tầng agent, chiến lược lập kế hoạch và điều phối \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -84,11 +86,12 @@ Mã nguồn: \repo
 \subsection{Bối cảnh}
 Một \emph{LLM agent} là chương trình nhận yêu cầu bằng ngôn ngữ tự nhiên, dùng mô hình ngôn ngữ lớn (LLM)
 để suy luận, rồi gọi các công cụ bên ngoài như máy tính hay tra cứu dữ liệu để hoàn thành nhiệm vụ.
-Mẫu phổ biến nhất là ReAct~\cite{yao2023react}: agent luân phiên \emph{suy nghĩ}, \emph{hành động} (gọi công cụ)
+Một mẫu phổ biến là ReAct~\cite{yao2023react}: agent luân phiên \emph{suy nghĩ}, \emph{hành động} (gọi công cụ)
 và \emph{quan sát} kết quả cho đến khi đưa ra câu trả lời. Các thư viện như LangChain~\cite{langchain}
-đóng gói vòng lặp này thành những thành phần thay thế được: LLM, công cụ, bộ nhớ và chiến lược lập kế hoạch.
+cho phép ghép agent từ những thành phần thay thế được. Theo hướng đó, nhóm chia framework thành bốn thành phần:
+LLM, công cụ, bộ nhớ và chiến lược lập kế hoạch.
 
-Bài toán này phù hợp với môn học vì mỗi thành phần là một trừu tượng có nhiều cài đặt hoán đổi cho nhau.
+Bài toán này phù hợp với môn học vì mỗi thành phần là một trừu tượng, được thiết kế để có nhiều cài đặt hoán đổi cho nhau.
 Chất lượng của framework phụ thuộc trực tiếp vào thiết kế hướng đối tượng, không phụ thuộc vào độ chính xác của mô hình.
 
 \subsection{Mục tiêu}
@@ -102,8 +105,8 @@ Nhóm xây dựng \textbf{Mini Agent}, một framework agent nhỏ bằng Python
 
 \subsection{Phạm vi và ràng buộc}
 \begin{itemize}
-  \item \textbf{Công nghệ:} Python 3.12 trở lên; phần lõi chỉ dùng thư viện chuẩn và \texttt{numpy},
-        không dùng LangChain. Giao diện dòng lệnh (console).
+  \item \textbf{Công nghệ:} Python 3.12 trở lên; phần lõi chỉ dùng thư viện chuẩn, thêm \texttt{numpy} khi cần
+        tính toán số; không dùng LangChain. Giao diện dòng lệnh (console).
   \item \textbf{LLM:} \texttt{FakeLLM} trả lời theo kịch bản định sẵn, dùng cho kiểm thử, và một LLM thật
         (dự kiến Ollama chạy local). API key, nếu có, chỉ đọc từ biến môi trường.
   \item \textbf{Chất lượng mã:} \texttt{ruff check} và \texttt{mypy --strict} không báo lỗi;
@@ -111,80 +114,133 @@ Nhóm xây dựng \textbf{Mini Agent}, một framework agent nhỏ bằng Python
   \item \textbf{Ngoài phạm vi:} độ chính xác câu trả lời của LLM, giao diện đồ họa, công cụ truy cập Internet thật.
 \end{itemize}
 
+\needspace{9\baselineskip}
 \subsection{Kịch bản minh họa}
-Người dùng hỏi: \emph{“Đổi 150 USD sang VND theo tỷ giá hôm nay.”} Agent suy luận rằng cần tỷ giá,
-gọi công cụ tra cứu tỷ giá (dữ liệu giả lập), nhận kết quả, gọi công cụ máy tính để nhân, rồi trả lời.
-Mọi bước (lời gọi LLM, công cụ, tham số, kết quả, thời gian) được ghi vết để xem lại.
+Người dùng hỏi: \emph{“Đổi 150 USD sang VND.”} Tỷ giá là dữ liệu giả lập. Agent xử lý trong ba bước:
+\begin{enumerate}
+  \item Cần biết tỷ giá: gọi \texttt{exchange\_rate} với \texttt{USD}, \texttt{VND}; kết quả \texttt{1 USD = 25400 VND}.
+  \item Cần nhân số tiền: gọi \texttt{calculator} với \texttt{150 * 25400}; kết quả \texttt{3810000}.
+  \item Đủ thông tin, agent trả lời: \emph{“150 USD = 3810000 VND.”}
+\end{enumerate}
+Mỗi lời gọi LLM và công cụ được ghi vết kèm kết quả và thời gian; lời gọi công cụ có thêm tham số. Kịch bản này đã chạy đầu-cuối
+trong bộ kiểm thử bằng \texttt{FakeLLM}, với tỷ giá cố định.
 
 \section{Chức năng yêu cầu}
 
 Bảng~\ref{tab:chucnang} liệt kê bảy chức năng bắt buộc của đề tài, người phụ trách và thời gian dự kiến.
-Tuần được đánh số tương đối: T1--T4 là bốn tuần trước hạn Mốc 1; \emph{Mốc 2} là giai đoạn sau Mốc 1.
+Tuần được tính từ ngày công bố đồ án: tuần 1 là 14--20/12/2026, các tuần sau nối tiếp (xem mục~\ref{sec:kehoach}).
 
 \begin{table}[h]
 \centering
 \caption{Chức năng, người phụ trách và thời gian dự kiến}
 \label{tab:chucnang}
 \small
-\begin{tabularx}{\linewidth}{@{}c X l l@{}}
+\begin{tabularx}{\linewidth}{@{}c X >{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}p{3.6cm}@{}}
 \toprule
 \textbf{\#} & \textbf{Chức năng} & \textbf{Phụ trách} & \textbf{Dự kiến hoàn thành} \\
 \midrule
-1 & Giao diện LLM thống nhất; \texttt{FakeLLM} theo kịch bản; một LLM thật & KĐ & T2 (FakeLLM); Mốc 2 (LLM thật) \\
+1 & Giao diện LLM thống nhất; \texttt{FakeLLM} theo kịch bản; một LLM thật & Đào Minh Đăng Khoa & Tuần~2 (FakeLLM); tuần~3 (LLM thật) \\
 2 & Ít nhất 4 công cụ có mô tả và kiểm tra tham số: máy tính, đọc/tìm trong file,
-    tra cứu dữ liệu giả lập, ghi chú; danh sách công cụ đọc từ file cấu hình & PN & T2 (2 công cụ); Mốc 2 \\
-3 & Vòng lặp ReAct: suy nghĩ $\rightarrow$ chọn công cụ $\rightarrow$ nhận kết quả, có giới hạn số bước & ĐH & T3 \\
-4 & Hai chiến lược lập kế hoạch hoán đổi được: ReAct và lập kế hoạch trước rồi thực thi~\cite{wang2023plan} & ĐH & T2 (ReAct); Mốc 2 \\
-5 & Bộ nhớ hội thoại; bộ nhớ dài hạn tìm theo từ khóa; lưu và tải phiên làm việc bằng JSON & KĐ & T2 (hội thoại); Mốc 2 \\
-6 & Nhiều agent phối hợp: agent điều phối giao việc cho các agent chuyên trách & ĐH & Mốc 2 \\
-7 & Ghi vết từng bước: lời gọi LLM, công cụ, tham số, kết quả, thời gian & PN & Mốc 2 \\
+    tra cứu dữ liệu giả lập (tỷ giá), ghi chú; danh sách công cụ đọc từ file cấu hình & Lê Nguyễn Phúc Nguyên & Tuần~2 (2 công cụ); tuần~3 (còn lại) \\
+3 & Vòng lặp ReAct: suy nghĩ $\rightarrow$ chọn công cụ $\rightarrow$ nhận kết quả $\rightarrow$ lặp lại đến khi trả lời, có giới hạn số bước & Nguyễn Đức Huy & Tuần~2 \\
+4 & Hai chiến lược lập kế hoạch hoán đổi được: ReAct và lập kế hoạch trước rồi thực thi~\cite{wang2023plan} & Nguyễn Đức Huy & Tuần~2 (ReAct); tuần~3 (chiến lược còn lại) \\
+5 & Bộ nhớ hội thoại; bộ nhớ dài hạn tìm theo từ khóa; lưu và tải phiên làm việc ra file JSON & Đào Minh Đăng Khoa & Tuần~2 (hội thoại); tuần~3 (còn lại) \\
+6 & Nhiều agent phối hợp: agent điều phối giao việc cho các agent chuyên trách & Nguyễn Đức Huy & Tuần~4 \\
+7 & Ghi vết từng bước: lời gọi LLM, công cụ, tham số, kết quả, thời gian & Lê Nguyễn Phúc Nguyên & Tuần~2 (lõi); tuần~4 (lưu, tải và gộp vết) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+Ngoài các chức năng trên, Lê Nguyễn Phúc Nguyên phụ trách class diagram và slide, Đào Minh Đăng Khoa phụ trách
+báo cáo cuối kỳ và tổng hợp checklist, Nguyễn Đức Huy phụ trách lệnh console để chạy demo.
+
+\section{Hướng tiếp cận}
+
+Framework được tổ chức thành bốn tầng. Tầng agent làm việc với các tầng còn lại qua các lớp trừu tượng
+\texttt{LLM}, \texttt{Memory} và \texttt{BaseTool}; công cụ được tra cứu qua lớp \texttt{ToolRegistry}.
+\begin{itemize}
+  \item \textbf{Tầng LLM:} một giao diện sinh phản hồi từ danh sách tin nhắn; mọi cài đặt (giả lập hay thật) đều thay được cho nhau.
+  \item \textbf{Tầng công cụ:} mỗi công cụ tự mô tả và tự kiểm tra tham số; một sổ đăng ký tra cứu công cụ theo tên.
+  \item \textbf{Tầng bộ nhớ:} lưu lịch sử hội thoại; ở Mốc 2 bổ sung tri thức dài hạn, lưu ra và nạp lại từ file.
+  \item \textbf{Tầng agent:} điều khiển vòng lặp; chiến lược lập kế hoạch thuộc tầng này và được truyền vào agent nên thay được mà không sửa agent.
+\end{itemize}
+Ngoài bốn tầng, module \textbf{ghi vết} ghi lại từng lời gọi LLM và công cụ.
+
+Thiết kế lớp chi tiết (thuộc tính, phương thức, quan hệ và bội số) được trình bày trong \texttt{ClassDiagram.png}
+nộp kèm. Nhóm thống nhất giao diện giữa các tầng trước khi từng người cài đặt phần của mình.
+Bảng~\ref{tab:thietke} tóm tắt các quyết định thiết kế chính.
+
+\begin{table}[h]
+\centering
+\caption{Các quyết định thiết kế chính}
+\label{tab:thietke}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}p{6.2cm}@{}}
+\toprule
+\textbf{Vấn đề} & \textbf{Giải pháp} & \textbf{Lớp} \\
+\midrule
+Thay LLM hoặc bộ nhớ mà không sửa agent & Lớp trừu tượng (ABC) & \texttt{LLM}, \texttt{Memory} \\
+Thêm loại bộ nhớ, dùng lại mã có sẵn & Kế thừa hai cấp & \texttt{Memory} $\rightarrow$ \texttt{ConversationMemory} $\rightarrow$ \texttt{WindowMemory} \\
+Thay cách lập kế hoạch & Mẫu Strategy & \texttt{PlanningStrategy}; \texttt{ReActStrategy}, \texttt{PlanAndExecuteStrategy} (Mốc 2) \\
+Mọi công cụ kiểm tra tham số theo cùng một cách & Mẫu Template Method & \texttt{BaseTool}: \texttt{run} gọi \texttt{\_validate} rồi \texttt{\_execute} \\
+Nhận mọi bộ ghi vết, không bắt buộc kế thừa & \texttt{typing.Protocol} & \texttt{Tracer}; \texttt{ListTracer}, \texttt{NullTracer}, \texttt{CallbackTracer} \\
+Xử lý mọi loại bước, tránh \texttt{isinstance} & Đa hình qua ABC & \texttt{AgentStep}; \texttt{ToolStep}, \texttt{FinalStep} \\
+Giao việc cho agent chuyên trách & Mẫu Adapter & \texttt{AgentTool} bọc \texttt{Agent} (Mốc 2) \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\section{Hướng tiếp cận}
-
-Framework được tổ chức thành bốn tầng, mỗi tầng do một thành viên phụ trách và giao tiếp qua giao diện trừu tượng:
-\begin{itemize}
-  \item \textbf{Tầng LLM:} một giao diện sinh phản hồi từ danh sách tin nhắn; mọi cài đặt (giả lập hay thật) đều thay được cho nhau.
-  \item \textbf{Tầng công cụ:} mỗi công cụ tự mô tả và tự kiểm tra tham số; một sổ đăng ký tra cứu công cụ theo tên.
-  \item \textbf{Tầng bộ nhớ:} lưu lịch sử hội thoại và tri thức dài hạn, có thể lưu ra và nạp lại từ file.
-  \item \textbf{Tầng agent:} điều khiển vòng lặp; chiến lược lập kế hoạch được truyền vào agent nên đổi được khi chạy.
-\end{itemize}
-Thiết kế lớp chi tiết (thuộc tính, phương thức, quan hệ và bội số) được trình bày trong \texttt{ClassDiagram.png}
-nộp kèm. Nhóm thống nhất giao diện giữa các tầng trong tuần T1, trước khi từng người cài đặt phần của mình.
-
+\needspace{12\baselineskip}
 \section{Kế hoạch và quy trình làm việc}
+\label{sec:kehoach}
 
+Hạn nộp Mốc 1 là 27/12/2026, Mốc 2 là 12/01/2027.
 \begin{itemize}
-  \item \textbf{T1:} chốt phạm vi và giao diện chung; phác thảo class diagram.
-  \item \textbf{T2:} mỗi thành viên cài đặt các lớp lõi của tầng mình kèm unit test.
-  \item \textbf{T3:} tích hợp thành bản chạy đầu-cuối với \texttt{FakeLLM}; hoàn thiện đề xuất và class diagram.
-  \item \textbf{T4:} rà soát chéo, chạy \texttt{ruff}, \texttt{mypy --strict}, \texttt{pytest}; gắn tag \texttt{moc1} và nộp.
+  \item \textbf{Tuần~1 (14--20/12):} chọn đề tài, dựng cấu trúc repo và công cụ kiểm tra.
+  \item \textbf{Tuần~2 (21--27/12):} chốt giao diện chung, vẽ class diagram; cài đặt các lớp lõi kèm unit test;
+        chạy đầu-cuối với \texttt{FakeLLM}; gắn tag \texttt{moc1} và nộp Mốc 1.
+  \item \textbf{Tuần~3 (28/12--03/01):} các công cụ còn lại và file cấu hình; bộ nhớ dài hạn, lưu và tải phiên;
+        LLM thật; chiến lược lập kế hoạch trước rồi thực thi; lệnh console để chạy demo.
+        Ưu tiên các chức năng ở Bảng~\ref{tab:chucnang}; nếu chậm, lệnh console lùi sang đầu tuần~4.
+  \item \textbf{Tuần~4 (04--10/01):} nhiều agent phối hợp; lưu, tải và gộp vết;
+        tích hợp, hoàn thiện kiểm thử; cập nhật class diagram cuối; viết báo cáo, checklist và slide.
+  \item \textbf{Tuần~5 (11--12/01):} rà soát lần cuối, chuẩn bị demo; gắn tag \texttt{moc2} và nộp Mốc 2.
 \end{itemize}
-Mỗi thành viên commit bằng tài khoản riêng trên nhánh tính năng; thay đổi vào nhánh \texttt{main}
-qua pull request và được một thành viên khác review.
+Mỗi thành viên commit bằng tài khoản riêng. Từ bước chốt giao diện, mọi thay đổi vào nhánh \texttt{main} qua
+pull request; sau Mốc 1, mỗi pull request cần ít nhất một thành viên khác duyệt trước khi merge.
 
+\needspace{12\baselineskip}
 \section{Khai báo sử dụng công cụ AI}
-Nhóm dùng Claude (Anthropic) để hỗ trợ trình bày LaTeX và biên tập câu chữ của đề xuất này.
-Nội dung, phân công và thiết kế do nhóm quyết định và rà soát.
+Nhóm sử dụng \textbf{Claude} (Anthropic; Đào Minh Đăng Khoa và Nguyễn Đức Huy) và \textbf{Gemini}
+(Google; Lê Nguyễn Phúc Nguyên) làm công cụ hỗ trợ, trong phạm vi sau:
+\begin{itemize}
+  \item \textbf{Lên dàn ý:} AI hỗ trợ phân tích những việc cần làm trong đồ án; thiết kế do nhóm quyết định.
+  \item \textbf{Mã nguồn:} thành viên tự viết; AI review, chỉ ra điểm sai và điểm cần cải thiện để thành viên tự sửa.
+  \item \textbf{Kiểm thử:} AI gợi ý test case.
+  \item \textbf{Tài liệu:} review, biên tập và trình bày đề xuất này (LaTeX); rà soát nội dung \texttt{interfaces.md}
+        (giao diện giữa các tầng) và các file Markdown khác, dựa trên những gì nhóm đã quyết định.
+  \item \textbf{GitHub:} hỗ trợ viết mô tả pull request; kiểm tra \texttt{.gitignore} để tránh đưa nhầm file lên repo.
+\end{itemize}
+Class diagram do nhóm tự thiết kế từ giao diện đã thống nhất, sau đó cập nhật cho khớp mã nguồn; không dùng AI. Mỗi góp ý của AI đều được thành viên phụ trách
+xem xét trước khi áp dụng. Nhóm chịu trách nhiệm về toàn bộ sản phẩm, và mỗi thành viên giải thích được
+phần mã mình đứng tên.
 
 \begin{thebibliography}{9}
 \small
+\setlength{\itemsep}{0pt}
 \bibitem{yao2023react}
 S.~Yao, J.~Zhao, D.~Yu, N.~Du, I.~Shafran, K.~Narasimhan, Y.~Cao.
 \newblock ReAct: Synergizing Reasoning and Acting in Language Models.
 \newblock \emph{ICLR}, 2023.
 
+\bibitem{langchain}
+LangChain.
+\newblock LangChain documentation.
+\newblock \url{https://docs.langchain.com/oss/python/langchain/overview}, truy cập ngày 26/12/2026.
+
 \bibitem{wang2023plan}
 L.~Wang, W.~Xu, Y.~Lan, Z.~Hu, Y.~Lan, R.~K.-W.~Lee, E.-P.~Lim.
 \newblock Plan-and-Solve Prompting: Improving Zero-Shot Chain-of-Thought Reasoning by Large Language Models.
 \newblock \emph{ACL}, 2023.
-
-\bibitem{langchain}
-LangChain.
-\newblock LangChain documentation.
-\newblock \url{https://python.langchain.com}.
 \end{thebibliography}
 
 \end{document}
