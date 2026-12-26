@@ -70,6 +70,12 @@ def test_action(
         ("Action: echo\nAction Input: {}\nFinal Answer: 5", "not both"),
         ("Action: echo\nAction: echo\nAction Input: {}", "only once"),
         ("Action: echo\nAction Input: {}\nObservation: hi", "not valid JSON"),
+        ("Action: echo\nI will call it\nAction Input: {}", "only the tool name"),
+        ("Action: echo\nAction Input: " + "[" * 200_000, "nested too deeply"),
+        (
+            'Action: echo\nAction Input: {"a": ' + "[" * 900 + "]" * 900 + "}",
+            "nested too deeply",
+        ),
     ],
     ids=[
         "empty_reply",
@@ -84,9 +90,18 @@ def test_action(
         "action_and_answer",
         "two_actions",
         "invented_result",
+        "text_after_tool_name",
+        "endless_nesting",
+        "nesting_too_deep_to_copy",
     ],
 )
 def test_malformed_reply(parser: ReActParser, text: str, error: str) -> None:
     """Verify that the message tells the LLM what to fix."""
     with pytest.raises(ParseError, match=error):
         parser.parse(text)
+
+
+def test_parser_and_steps_have_a_readable_repr(parser: ReActParser) -> None:
+    """Verify the repr built by ReprMixin."""
+    assert repr(parser) == "ReActParser()"
+    assert repr(parser.parse("Final Answer: 5")) == "FinalStep(answer='5')"

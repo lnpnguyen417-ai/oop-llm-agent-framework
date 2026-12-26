@@ -3,6 +3,7 @@
 import json
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, Self
 
 
@@ -35,3 +36,12 @@ class JsonMixin(ABC):
         """Create an instance from a JSON string."""
         data = json.loads(s)
         return cls.from_dict(data)
+
+    def save(self, path: Path) -> None:
+        """Write the object to a JSON file."""
+        path.write_text(self.to_json(), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path: Path) -> Self:
+        """Create an instance from a file written by ``save``."""
+        return cls.from_json(path.read_text(encoding="utf-8"))

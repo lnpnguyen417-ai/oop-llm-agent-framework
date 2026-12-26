@@ -36,6 +36,8 @@ class WindowMemory(ConversationMemory):
         if excess <= 0:
             return
         del self._messages[start : start + excess]
-        # The action that produced this result was just dropped.
-        if self._messages[start].role == Role.TOOL:
+        # A tool result is useless without the action that was just dropped. A later
+        # system message must not become the leading one, or it would stay forever.
+        unwanted = {Role.TOOL} if has_system else {Role.TOOL, Role.SYSTEM}
+        while len(self._messages) > start and self._messages[start].role in unwanted:
             del self._messages[start]

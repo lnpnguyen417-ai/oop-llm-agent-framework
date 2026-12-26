@@ -1,6 +1,7 @@
 """Message types shared by all layers."""
 
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
@@ -62,6 +63,7 @@ class ToolCall:
     args: Mapping[str, Any] = field(hash=False)
 
     def __post_init__(self) -> None:
-        # Copy so later changes to the caller's dict do not leak in. A frozen
-        # dataclass blocks normal assignment, hence object.__setattr__.
-        object.__setattr__(self, "args", MappingProxyType(dict(self.args)))
+        # Deep copy so later changes to the caller's data, including nested lists,
+        # do not leak in. A frozen dataclass blocks normal assignment, hence
+        # object.__setattr__.
+        object.__setattr__(self, "args", MappingProxyType(deepcopy(dict(self.args))))

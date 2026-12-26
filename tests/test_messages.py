@@ -99,3 +99,11 @@ def test_tool_calls_with_different_args_are_not_equal() -> None:
     first = ToolCall("calculator", {"expression": "1 + 2"})
     second = ToolCall("calculator", {"expression": "3 + 4"})
     assert first != second
+
+
+def test_tool_call_copies_nested_args() -> None:
+    """Verify that changing a nested list does not affect the call."""
+    tags = ["a"]
+    call = ToolCall("search", {"tags": tags})
+    tags.append("b")
+    assert call.args == {"tags": ["a"]}

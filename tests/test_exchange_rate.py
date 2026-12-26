@@ -49,3 +49,23 @@ def test_from_file_rejects_bad_format(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="must be > 0"):
         ExchangeRateTool({("USD", "VND"): -10})
+
+
+def test_rate_is_not_rounded() -> None:
+    """Check rates with more than six digits are shown in full."""
+    tool = ExchangeRateTool({("USD", "VND"): 25412.75})
+    assert tool.run({"base": "USD", "quote": "VND"}) == "1 USD = 25412.75 VND"
+
+
+@pytest.mark.parametrize("rate", [float("nan"), float("inf")])
+def test_rejects_non_finite_rate(rate: float) -> None:
+    """Check NaN and infinity are not accepted as rates."""
+    with pytest.raises(ValueError, match="finite"):
+        ExchangeRateTool({("USD", "VND"): rate})
+
+
+def test_sample_data_file_is_valid() -> None:
+    """Check the data file shipped with the project loads."""
+    path = Path(__file__).parents[1] / "data" / "exchange_rates.json"
+    tool = ExchangeRateTool.from_file(path)
+    assert tool.run({"base": "USD", "quote": "VND"}) == "1 USD = 25400 VND"
