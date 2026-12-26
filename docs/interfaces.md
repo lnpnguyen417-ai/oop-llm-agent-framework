@@ -79,7 +79,7 @@ Quy ước:
 | Thành phần | Quyết định |
 |---|---|
 | Kiểu | `@dataclass(frozen=True)`: `tool_name: str`, `args: Mapping[str, Any]` |
-| Defensive copy | `__post_init__` sao chép `args` thành `MappingProxyType(dict(args))` |
+| Defensive copy | `__post_init__` sao chép sâu `args` thành `MappingProxyType(deepcopy(dict(args)))`, nên list lồng bên trong cũng không bị nơi gọi sửa |
 | Hash | `args` khai báo `field(hash=False)` vì mapping không hash được |
 | Nguồn | Bộ phân tích của chiến lược tạo ra từ `Action` và `Action Input` (JSON object) |
 
@@ -117,6 +117,8 @@ WindowMemory         max_messages: property, kiểm tra >= 2
   - `max_messages` không tính tin `SYSTEM` đầu.
   - Sau khi cắt, nếu tin còn lại đầu tiên là `TOOL` thì bỏ luôn, vì tin `Action` của nó đã mất.
     Do đó giới hạn tối thiểu là 2: đủ cho một cặp `Action` và kết quả tool.
+  - Nếu memory không có tin `SYSTEM` đầu mà việc cắt đưa một tin `SYSTEM` ở giữa lên đầu thì cũng bỏ tin đó,
+    để nó không bị giữ lại mãi.
   - Câu hỏi của người dùng cũng có thể bị cắt giữa một lần `run`; chiến lược xử lý việc này (mục 9).
     Muốn giữ đủ mọi bước của một lần `run` thì chọn `max_messages >= 2 * max_steps`.
 - `LongTermMemory` (Mốc 2) là lớp riêng, **không** kế thừa `Memory`:
@@ -145,9 +147,9 @@ AgentError
 
 - `JsonMixin`: `to_json() -> str` và `@classmethod from_json(s)`. Mixin khai báo
   `to_dict()` và `from_dict()` là abstract để mypy kiểm tra được; lớp dùng mixin phải cài đặt. KĐ viết, dùng cho `Message`;
-  PN dùng lại cho `TraceEvent`. Mốc 2 thêm `save(path)` và `@classmethod load(path)`.
+  PN dùng lại cho `TraceEvent` và `ExecutionTrace`. `save(path)` và `@classmethod load(path)` ghi và đọc file JSON (UTF-8).
 - `ReprMixin`: sinh `__repr__` từ các thuộc tính; dùng cho `FakeLLM`, `ConversationMemory`,
-  `BaseTool`, `PlanningStrategy` và `ListTracer`.
+  `BaseTool`, `PlanningStrategy`, `AgentStep`, `ReActParser`, `TraceSpan` và các tracer.
 
 ## 7. `Tracer` (`tracing.py`)
 
@@ -186,10 +188,9 @@ class Tracer(Protocol):
   quanh mỗi lời gọi LLM, `ToolStep` mở quanh mỗi lần chạy tool, nên lời gọi lỗi cũng được ghi.
 - Dùng `Protocol` thay vì ABC vì nơi gọi chỉ cần một khả năng (`record`), các cài đặt không có
   mã chung. Lớp nào có `record` đúng chữ ký đều dùng được, kể cả tracer giả trong test.
-- Mốc 2:
-  - `CompositeTracer`: chuyển sự kiện tới nhiều tracer, để vừa lưu vừa in ra màn hình.
-  - `ExecutionTrace`: kế thừa `ListTracer` và `JsonMixin` để lưu/tải vết ra file; cài toán tử
-    `__add__` để gộp hai trace và sắp xếp lại sự kiện bằng `__lt__`.
+- `ExecutionTrace`: kế thừa `ListTracer` và `JsonMixin` để lưu/tải vết ra file; cài toán tử
+  `__add__` để gộp hai trace và sắp xếp lại sự kiện bằng `__lt__`.
+- Mốc 2: `CompositeTracer` chuyển sự kiện tới nhiều tracer, để vừa lưu vừa in ra màn hình.
 
 ## 8. Tool (`tools/`)
 
@@ -280,7 +281,8 @@ class Agent:
   - Câu hỏi đã có sẵn trong memory khi `iter_steps` bắt đầu.
 - **Giữ câu hỏi trong prompt:** `Agent.run(query)` đặt câu hỏi vào `RunContext.query`. Khi dựng prompt,
   nếu `context.memory.messages()` không còn `Message(Role.USER, context.query)` (ví dụ đã bị
-  `WindowMemory` cắt), chiến lược chèn lại tin này ngay sau system prompt.
+  `WindowMemory` cắt), chiến lược chèn lại tin này ngay sau system prompt
+  (và sau tin `SYSTEM` đầu của memory, nếu có).
   - Chỉ chèn vào danh sách gửi cho LLM, **không** ghi vào memory.
   - Không để `WindowMemory` tự ghim tin `USER` mới nhất, vì thông báo `ParseError` cũng là tin `USER`
     nên memory không phân biệt được đâu là câu hỏi.
@@ -293,6 +295,8 @@ class Agent:
   gọi `run` nhiều lần.
 - Mỗi lần gọi LLM tính là một bước. Hết `max_steps` mà chưa có `FinalStep` thì báo
   `MaxStepsExceededError`.
+- **Khi `run` lỗi:** `Agent` khôi phục memory về trạng thái trước lần `run` đó rồi báo lỗi ra ngoài, để lần sau
+  không còn câu hỏi dở dang. Vết trong tracer vẫn giữ nguyên. Chiến lược kết thúc mà không yield tin nào thì báo `AgentError`.
 
 Xử lý lỗi trong vòng lặp:
 
