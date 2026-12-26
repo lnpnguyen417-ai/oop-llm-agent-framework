@@ -1,6 +1,7 @@
 """Safe arithmetic calculator tool using Python's AST."""
 
 import ast
+import math
 import operator
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -8,42 +9,82 @@ from typing import Any
 from mini_agent.errors import InvalidToolArgsError
 from mini_agent.tools.base import BaseTool, ParamType, ToolParam
 
-_BIN_OPS: dict[type[ast.operator], Callable[[float, float], float]] = {
+type Number = int | float
+
+# Keeps "9 ** 9 ** 9" from freezing the program: integers have no size limit.
+_MAX_POWER_BITS = 4096
+
+
+def _power(base: Number, exponent: Number) -> Number:
+    """Raise ``base`` to ``exponent``, refusing huge or complex results."""
+    if (
+        isinstance(base, int)
+        and isinstance(exponent, int)
+        and abs(base) > 1
+        and base.bit_length() * exponent > _MAX_POWER_BITS
+    ):
+        raise InvalidToolArgsError("Result of '**' is too large")
+    result: Number | complex = base**exponent
+    if isinstance(result, complex):
+        raise InvalidToolArgsError("Result of '**' is not a real number")
+    return result
+
+
+_BIN_OPS: dict[type[ast.operator], Callable[[Number, Number], Number]] = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
     ast.Mult: operator.mul,
     ast.Div: operator.truediv,
     ast.FloorDiv: operator.floordiv,
     ast.Mod: operator.mod,
-    ast.Pow: operator.pow,
+    ast.Pow: _power,
 }
 
-_UNARY_OPS: dict[type[ast.unaryop], Callable[[float], float]] = {
+_UNARY_OPS: dict[type[ast.unaryop], Callable[[Number], Number]] = {
     ast.UAdd: operator.pos,
     ast.USub: operator.neg,
 }
 
 
-def _eval_node(node: ast.AST) -> float:
-    """Recursively evaluate a restricted arithmetic AST node."""
-    if isinstance(node, ast.Expression):
-        return _eval_node(node.body)
-    if isinstance(node, ast.Constant):
+class _Evaluator(ast.NodeVisitor):
+    """Compute an arithmetic syntax tree and reject every other node.
+
+    ``visit`` picks the ``visit_*`` method that matches the node type.
+    """
+
+    def visit_Expression(self, node: ast.Expression) -> Number:
+        """Evaluate the root of the tree."""
+        return self._number(node.body)
+
+    def visit_Constant(self, node: ast.Constant) -> Number:
+        """Accept numbers only; ``bool`` is a subclass of ``int``."""
         value = node.value
         if isinstance(value, int | float) and not isinstance(value, bool):
-            return float(value)
+            return value
         raise InvalidToolArgsError(f"Unsupported constant: {value!r}")
-    if isinstance(node, ast.UnaryOp):
-        unary_fn = _UNARY_OPS.get(type(node.op))
-        if unary_fn is None:
+
+    def visit_UnaryOp(self, node: ast.UnaryOp) -> Number:
+        """Apply a sign."""
+        function = _UNARY_OPS.get(type(node.op))
+        if function is None:
             raise InvalidToolArgsError("Unsupported unary operator")
-        return unary_fn(_eval_node(node.operand))
-    if isinstance(node, ast.BinOp):
-        bin_fn = _BIN_OPS.get(type(node.op))
-        if bin_fn is None:
+        return function(self._number(node.operand))
+
+    def visit_BinOp(self, node: ast.BinOp) -> Number:
+        """Apply an operator to both sides."""
+        function = _BIN_OPS.get(type(node.op))
+        if function is None:
             raise InvalidToolArgsError("Unsupported binary operator")
-        return bin_fn(_eval_node(node.left), _eval_node(node.right))
-    raise InvalidToolArgsError(f"Unsupported syntax: {type(node).__name__}")
+        return function(self._number(node.left), self._number(node.right))
+
+    def generic_visit(self, node: ast.AST) -> Number:
+        """Reject names, calls and anything else without its own method."""
+        raise InvalidToolArgsError(f"Unsupported syntax: {type(node).__name__}")
+
+    def _number(self, node: ast.AST) -> Number:
+        # NodeVisitor.visit is typed as returning Any.
+        result: Number = self.visit(node)
+        return result
 
 
 class CalculatorTool(BaseTool):
@@ -70,9 +111,8 @@ class CalculatorTool(BaseTool):
         except SyntaxError as exc:
             raise InvalidToolArgsError(f"Invalid expression: {raw!r}") from exc
 
-        result = _eval_node(tree)
-        if result.is_integer():
-            return str(int(result))
-        return str(result)
-
-
+        result: Number = _Evaluator().visit(tree)
+        # math.isfinite cannot take very large integers.
+        if isinstance(result, float) and not math.isfinite(result):
+            raise InvalidToolArgsError("Result is too large or undefined")
+        return str(int(result) if result.is_integer() else result)

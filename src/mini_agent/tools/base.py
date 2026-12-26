@@ -49,7 +49,7 @@ class ToolParam:
             raise ValueError("parameter name must not be empty")
 
 
-class BaseTool(ABC, ReprMixin):
+class BaseTool(ReprMixin, ABC):
     """Abstract base class for all agent tools (Template Method pattern)."""
 
     def __init__(
