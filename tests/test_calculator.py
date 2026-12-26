@@ -65,7 +65,9 @@ def test_large_integers_keep_exact_precision() -> None:
     [
         "9 ** 9 ** 9",
         "1e308 * 10",
+        "1e400 - 1e400",
         "(-1) ** 0.5",
+        "(-8) ** 0.5",
     ],
 )
 def test_rejects_overflow_infinity_and_complex_results(bad_math: str) -> None:
