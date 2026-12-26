@@ -1,6 +1,7 @@
 """Mock currency exchange rate lookup tool."""
 
 import json
+import math
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Self
@@ -18,8 +19,10 @@ class ExchangeRateTool(BaseTool):
             b_code, q_code = base.strip().upper(), quote.strip().upper()
             if not b_code or not q_code:
                 raise ValueError("currency codes must not be empty")
-            if rate <= 0:
-                raise ValueError(f"exchange rate for {b_code}/{q_code} must be > 0")
+            if not math.isfinite(rate) or rate <= 0:
+                raise ValueError(
+                    f"exchange rate for {b_code}/{q_code} must be a finite number > 0"
+                )
             cleaned[(b_code, q_code)] = float(rate)
 
         self._rates = cleaned
@@ -56,5 +59,5 @@ class ExchangeRateTool(BaseTool):
         rate = self._rates.get((base, quote))
         if rate is None:
             raise ToolError(f"Exchange rate not found for pair {base}/{quote}")
-        formatted = str(int(rate)) if rate.is_integer() else f"{rate:g}"
+        formatted = str(int(rate)) if rate.is_integer() else str(rate)
         return f"1 {base} = {formatted} {quote}"
