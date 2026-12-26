@@ -12,13 +12,38 @@ Phần lõi chỉ dùng thư viện chuẩn và `numpy`.
 
 Cần Python 3.12 trở lên.
 
-```bash
+**Bước 1. Mở terminal ở thư mục dự án**, là thư mục có file `pyproject.toml`.
+
+- Nếu đã giải nén từ file zip: mở terminal ngay trong thư mục vừa giải nén, không cần clone.
+- Nếu chưa có mã nguồn: clone repo.
+
+```
 git clone https://github.com/lnpnguyen417-ai/oop-llm-agent-framework.git
 cd oop-llm-agent-framework
-python3.12 -m venv .venv         # Windows: py -3.12 -m venv .venv (hoặc bản mới hơn)
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+```
+
+**Bước 2. Tạo môi trường ảo và cài đặt.**
+
+Windows, dùng Command Prompt:
+
+```bat
+py -m venv .venv
+.venv\Scripts\activate
 pip install -e ".[dev]"
 ```
+
+macOS hoặc Linux:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+- Terminal của VS Code trên Windows thường là PowerShell: gõ `cmd` rồi mới chạy các lệnh trên.
+- Máy Windows không có lệnh `py` thì thay bằng `python`.
+- Nếu pip báo `requires a different Python`, máy đang dùng bản cũ hơn 3.12: cài bản mới,
+  xóa thư mục `.venv` rồi làm lại bước 2.
 
 ## Chạy
 
@@ -93,11 +118,11 @@ Test không cần mạng hay API key.
 src/mini_agent/   mã nguồn
 tests/            unit test (pytest)
 data/             dữ liệu giả lập cho tool
-docs/             giao diện giữa các tầng, đề xuất
+docs/             giao diện giữa các tầng, đề xuất (chỉ có trong repo Git)
 ```
 
-- [Giao diện giữa các tầng](docs/interfaces.md)
-- [Đề xuất đồ án](docs/proposal/DeXuat.pdf)
+- [Giao diện giữa các tầng](https://github.com/lnpnguyen417-ai/oop-llm-agent-framework/blob/main/docs/interfaces.md)
+- [Đề xuất đồ án](https://github.com/lnpnguyen417-ai/oop-llm-agent-framework/blob/main/docs/proposal/DeXuat.pdf)
 
 ## Thành viên
 
