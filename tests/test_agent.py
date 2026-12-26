@@ -4,10 +4,11 @@ from collections.abc import Iterator
 
 import pytest
 
+from mini_agent.agent.agent import Agent
 from mini_agent.agent.context import RunContext
 from mini_agent.agent.react import ReActStrategy
 from mini_agent.agent.strategy import PlanningStrategy
-from mini_agent.errors import MaxStepsExceededError
+from mini_agent.errors import AgentError, MaxStepsExceededError
 from mini_agent.llm.fake import FakeLLM
 from mini_agent.messages import Message, Role
 from tests.conftest import AgentFactory
@@ -84,3 +85,42 @@ def test_str_and_repr(make_agent: AgentFactory) -> None:
     assert str(agent) == "Agent helper (fake)"
     assert repr(agent).startswith("Agent(name='helper', llm=FakeLLM(")
     assert "max_steps=3" in repr(agent)
+
+
+class SilentStrategy(PlanningStrategy):
+    """Break the contract by never answering."""
+
+    def iter_steps(self, context: RunContext) -> Iterator[Message]:
+        yield from ()
+
+
+def test_failed_run_restores_the_memory(
+    make_agent: AgentFactory, context: RunContext
+) -> None:
+    """Verify that a failed run leaves no unanswered question behind."""
+    llm = FakeLLM(["Final Answer: hi", ACTION])
+    agent = make_agent(llm, ReActStrategy(max_steps=1))
+    agent.run(QUERY)
+    before = context.memory.messages()
+    with pytest.raises(MaxStepsExceededError):
+        agent.run("Again.")
+    assert context.memory.messages() == before
+
+
+def test_strategy_without_answer_is_an_error(make_agent: AgentFactory) -> None:
+    """Verify that an empty run is not reported as an empty answer."""
+    with pytest.raises(AgentError, match="without an answer"):
+        make_agent(FakeLLM([]), SilentStrategy()).run(QUERY)
+
+
+def test_blank_name_raises_value_error(context: RunContext) -> None:
+    """Verify that an agent must have a name."""
+    with pytest.raises(ValueError, match="agent name"):
+        Agent(
+            name=" ",
+            llm=context.llm,
+            memory=context.memory,
+            registry=context.registry,
+            strategy=SilentStrategy(),
+            tracer=context.tracer,
+        )

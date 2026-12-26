@@ -6,10 +6,11 @@ from collections.abc import Iterator
 from mini_agent.agent.context import RunContext
 from mini_agent.errors import ToolError
 from mini_agent.messages import Message, Role, ToolCall
+from mini_agent.mixins import ReprMixin
 from mini_agent.tracing import EventKind, TraceSpan
 
 
-class AgentStep(ABC):
+class AgentStep(ReprMixin, ABC):
     """One decision made by the LLM.
 
     The planning loop only uses ``run`` and ``is_final``, so it never has to

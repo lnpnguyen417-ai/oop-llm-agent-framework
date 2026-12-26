@@ -173,3 +173,13 @@ def test_llm_can_recover_from_a_tool_error(context: RunContext) -> None:
     assert messages[1].content.startswith("Error: ")
     assert llm.calls[1][-1] == messages[1]
     assert messages[-1].content == "hi"
+
+
+def test_lost_question_goes_after_the_system_message_in_memory(
+    context: RunContext, llm: FakeLLM
+) -> None:
+    """Verify that system messages stay together at the top of the prompt."""
+    rule = Message(Role.SYSTEM, "Be brief.")
+    context = replace(context, memory=WindowMemory(2, [rule]))
+    run(ReActStrategy(), context)
+    assert llm.calls[1][1:3] == [rule, Message(Role.USER, context.query)]

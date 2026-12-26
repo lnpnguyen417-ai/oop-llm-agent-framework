@@ -77,5 +77,6 @@ class ReActStrategy(PlanningStrategy):
         question = Message(Role.USER, context.query)
         history = context.memory.messages()
         if question not in history:
-            history.insert(0, question)
+            has_system = bool(history) and history[0].role == Role.SYSTEM
+            history.insert(1 if has_system else 0, question)
         return [system, *history]
