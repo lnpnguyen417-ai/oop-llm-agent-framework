@@ -1,16 +1,17 @@
 """Test the four layers together on the currency scenario."""
 
+from dataclasses import replace
+
 import pytest
 
 from mini_agent.agent.agent import Agent
+from mini_agent.agent.context import RunContext
 from mini_agent.agent.react import ReActStrategy
 from mini_agent.llm.fake import FakeLLM
-from mini_agent.memory.conversation import ConversationMemory
 from mini_agent.messages import Message, Role
-from mini_agent.tools.calculator import CalculatorTool
-from mini_agent.tools.exchange_rate import ExchangeRateTool
 from mini_agent.tools.registry import ToolRegistry
 from mini_agent.tracing import EventKind, ListTracer
+from tests.conftest import AgentFactory
 
 QUERY = "Đổi 150 USD sang VND."
 ASK_RATE = """Thought: I need the exchange rate first.
@@ -29,24 +30,15 @@ def llm() -> FakeLLM:
 
 
 @pytest.fixture
-def memory() -> ConversationMemory:
-    """Return the memory used by ``agent``."""
-    return ConversationMemory()
+def context(context: RunContext, currency_registry: ToolRegistry) -> RunContext:
+    """Return the shared context with the two real tools."""
+    return replace(context, registry=currency_registry)
 
 
 @pytest.fixture
-def agent(llm: FakeLLM, memory: ConversationMemory, tracer: ListTracer) -> Agent:
-    """Return an agent with the two real tools."""
-    return Agent(
-        name="assistant",
-        llm=llm,
-        memory=memory,
-        registry=ToolRegistry(
-            [ExchangeRateTool({("USD", "VND"): 25400}), CalculatorTool()]
-        ),
-        strategy=ReActStrategy(),
-        tracer=tracer,
-    )
+def agent(make_agent: AgentFactory, llm: FakeLLM) -> Agent:
+    """Return an agent with the scripted LLM and the real tools."""
+    return make_agent(llm, ReActStrategy())
 
 
 def test_agent_answers_after_two_tool_calls(agent: Agent, llm: FakeLLM) -> None:
@@ -56,12 +48,10 @@ def test_agent_answers_after_two_tool_calls(agent: Agent, llm: FakeLLM) -> None:
     assert llm.remaining == 0
 
 
-def test_memory_keeps_the_whole_conversation(
-    agent: Agent, memory: ConversationMemory
-) -> None:
+def test_memory_keeps_the_whole_conversation(agent: Agent, context: RunContext) -> None:
     """Verify the six messages, including the results of the real tools."""
     agent.run(QUERY)
-    assert memory.messages() == [
+    assert context.memory.messages() == [
         Message(Role.USER, QUERY),
         Message(Role.ASSISTANT, ASK_RATE),
         Message(Role.TOOL, "1 USD = 25400 VND", name="exchange_rate"),
