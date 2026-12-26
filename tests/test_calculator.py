@@ -51,3 +51,27 @@ def test_rejects_bad_or_unsafe_expressions(bad_input: str) -> None:
     calc = CalculatorTool()
     with pytest.raises(InvalidToolArgsError):
         calc.run({"expression": bad_input})
+
+
+def test_large_integers_keep_exact_precision() -> None:
+    """Check large integer arithmetic does not lose precision via float."""
+    calc = CalculatorTool()
+    big = "100000000000000000000 + 1"
+    assert calc.run({"expression": big}) == "100000000000000000001"
+
+
+@pytest.mark.parametrize(
+    "bad_math",
+    [
+        "9 ** 9 ** 9",
+        "1e308 * 10",
+        "1e400 - 1e400",
+        "(-1) ** 0.5",
+        "(-8) ** 0.5",
+    ],
+)
+def test_rejects_overflow_infinity_and_complex_results(bad_math: str) -> None:
+    """Check overflow, inf/nan, and complex results raise InvalidToolArgsError."""
+    calc = CalculatorTool()
+    with pytest.raises(InvalidToolArgsError):
+        calc.run({"expression": bad_math})

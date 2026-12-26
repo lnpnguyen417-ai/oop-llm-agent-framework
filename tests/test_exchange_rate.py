@@ -47,5 +47,18 @@ def test_from_file_rejects_bad_format(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="invalid currency pair"):
         ExchangeRateTool.from_file(bad_file)
 
-    with pytest.raises(ValueError, match="must be > 0"):
+    with pytest.raises(ValueError, match="> 0"):
         ExchangeRateTool({("USD", "VND"): -10})
+
+
+def test_decimal_rate_is_not_rounded() -> None:
+    """Check rates with more than 6 significant digits keep full precision."""
+    tool = ExchangeRateTool({("USD", "VND"): 25412.75})
+    assert tool.run({"base": "USD", "quote": "VND"}) == "1 USD = 25412.75 VND"
+
+
+@pytest.mark.parametrize("bad_rate", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_rate_is_rejected(bad_rate: float) -> None:
+    """Check NaN and infinity rates raise ValueError."""
+    with pytest.raises(ValueError, match="finite"):
+        ExchangeRateTool({("USD", "VND"): bad_rate})
