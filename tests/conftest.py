@@ -1,16 +1,22 @@
 """Fixtures shared by the agent tests."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import pytest
 
+from mini_agent.agent.agent import Agent
 from mini_agent.agent.context import RunContext
+from mini_agent.agent.strategy import PlanningStrategy
 from mini_agent.llm.fake import FakeLLM
 from mini_agent.memory.conversation import ConversationMemory
 from mini_agent.tools.base import BaseTool, ParamType, ToolParam
+from mini_agent.tools.calculator import CalculatorTool
+from mini_agent.tools.exchange_rate import ExchangeRateTool
 from mini_agent.tools.registry import ToolRegistry
 from mini_agent.tracing import ListTracer
+
+type AgentFactory = Callable[[FakeLLM, PlanningStrategy], Agent]
 
 
 class EchoTool(BaseTool):
@@ -40,3 +46,26 @@ def context(tracer: ListTracer) -> RunContext:
         tracer=tracer,
         query="Say hi.",
     )
+
+
+@pytest.fixture
+def currency_registry() -> ToolRegistry:
+    """Return the two real tools, with a fixed exchange rate."""
+    return ToolRegistry([ExchangeRateTool({("USD", "VND"): 25400}), CalculatorTool()])
+
+
+@pytest.fixture
+def make_agent(context: RunContext) -> AgentFactory:
+    """Return a function that builds an agent around ``context``."""
+
+    def make(llm: FakeLLM, strategy: PlanningStrategy) -> Agent:
+        return Agent(
+            name="helper",
+            llm=llm,
+            memory=context.memory,
+            registry=context.registry,
+            strategy=strategy,
+            tracer=context.tracer,
+        )
+
+    return make

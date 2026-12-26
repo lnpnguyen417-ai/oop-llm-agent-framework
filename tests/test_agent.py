@@ -4,13 +4,13 @@ from collections.abc import Iterator
 
 import pytest
 
-from mini_agent.agent.agent import Agent
 from mini_agent.agent.context import RunContext
 from mini_agent.agent.react import ReActStrategy
 from mini_agent.agent.strategy import PlanningStrategy
 from mini_agent.errors import MaxStepsExceededError
 from mini_agent.llm.fake import FakeLLM
 from mini_agent.messages import Message, Role
+from tests.conftest import AgentFactory
 
 ACTION = 'Action: echo\nAction Input: {"text": "hi"}'
 QUERY = "Say hi."
@@ -30,31 +30,21 @@ class RecordingStrategy(PlanningStrategy):
             yield Message(Role.ASSISTANT, content)
 
 
-def make_agent(
-    context: RunContext, strategy: PlanningStrategy, replies: list[str]
-) -> Agent:
-    """Return an agent that shares the memory, tools and tracer of ``context``."""
-    return Agent(
-        name="helper",
-        llm=FakeLLM(replies),
-        memory=context.memory,
-        registry=context.registry,
-        strategy=strategy,
-        tracer=context.tracer,
-    )
-
-
-def test_run_works_with_any_strategy(context: RunContext) -> None:
+def test_run_works_with_any_strategy(
+    make_agent: AgentFactory, context: RunContext
+) -> None:
     """Verify that each message is saved before the next one is requested."""
     strategy = RecordingStrategy()
-    assert make_agent(context, strategy, []).run(QUERY) == "done"
+    assert make_agent(FakeLLM([]), strategy).run(QUERY) == "done"
     assert strategy.query == QUERY
     assert strategy.seen == [[QUERY], [QUERY, "thinking"]]
 
 
-def test_run_keeps_the_whole_exchange(context: RunContext) -> None:
+def test_run_keeps_the_whole_exchange(
+    make_agent: AgentFactory, context: RunContext
+) -> None:
     """Verify the answer and the memory after a real ReAct run."""
-    agent = make_agent(context, ReActStrategy(), [ACTION, "Final Answer: hi"])
+    agent = make_agent(FakeLLM([ACTION, "Final Answer: hi"]), ReActStrategy())
     assert agent.run(QUERY) == "hi"
     assert context.memory.messages() == [
         Message(Role.USER, QUERY),
@@ -64,10 +54,12 @@ def test_run_keeps_the_whole_exchange(context: RunContext) -> None:
     ]
 
 
-def test_second_run_remembers_the_first(context: RunContext) -> None:
+def test_second_run_remembers_the_first(
+    make_agent: AgentFactory, context: RunContext
+) -> None:
     """Verify that the conversation continues between runs."""
-    replies = ["Final Answer: Hello Huy.", "Final Answer: Huy."]
-    agent = make_agent(context, ReActStrategy(), replies)
+    llm = FakeLLM(["Final Answer: Hello Huy.", "Final Answer: Huy."])
+    agent = make_agent(llm, ReActStrategy())
     agent.run("I am Huy.")
     assert agent.run("Who am I?") == "Huy."
     assert [m.content for m in context.memory.messages()] == [
@@ -78,16 +70,16 @@ def test_second_run_remembers_the_first(context: RunContext) -> None:
     ]
 
 
-def test_run_lets_errors_out(context: RunContext) -> None:
+def test_run_lets_errors_out(make_agent: AgentFactory) -> None:
     """Verify that a run without an answer is not reported as one."""
-    agent = make_agent(context, ReActStrategy(max_steps=1), [ACTION])
+    agent = make_agent(FakeLLM([ACTION]), ReActStrategy(max_steps=1))
     with pytest.raises(MaxStepsExceededError):
         agent.run(QUERY)
 
 
-def test_str_and_repr(context: RunContext) -> None:
+def test_str_and_repr(make_agent: AgentFactory) -> None:
     """Verify the short text for users and the detailed one for debugging."""
-    agent = make_agent(context, ReActStrategy(max_steps=3), [])
+    agent = make_agent(FakeLLM([]), ReActStrategy(max_steps=3))
     assert agent.name == "helper"
     assert str(agent) == "Agent helper (fake)"
     assert repr(agent).startswith("Agent(name='helper', llm=FakeLLM(")
