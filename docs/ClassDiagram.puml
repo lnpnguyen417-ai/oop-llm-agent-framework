@@ -53,6 +53,9 @@ package "agent" {
   }
   class ReActParser {
     + parse(text: str): AgentStep
+    - {static} _split(text: str): dict[str, str]
+    - {static} _require(sections: Mapping[str, str], keyword: str): str
+    - {static} _parse_args(raw: str): dict[str, Any]
   }
   class PlanParser <<M2>> {
     + parse(text: str): list[str]
@@ -92,6 +95,7 @@ package "tools" {
     + type: ParamType
     + description: str
     + required: bool = True
+    + ~__post_init__(): None
   }
   enum ParamType {
     STRING
@@ -204,6 +208,7 @@ package "memory" {
     + ~__init__(max_messages: int, messages: Iterable[Message] = ()): None
     + max_messages: int <<property>>
     + add(message: Message): None
+    - _trim(): None
     + to_dict(): dict[str, Any] <<M2>>
     + from_dict(data: Mapping[str, Any]): Self <<classmethod>> <<M2>>
   }
@@ -416,6 +421,7 @@ ToolStep "0..*" --> "1" ToolCall : carries
 AgentTool "0..*" --> "1" Agent : wraps
 RememberTool "0..*" --> "1" LongTermMemory : writes to
 TraceSpan "0..*" --> "1" Tracer : records to
+TraceSpan "0..*" --> "1" EventKind : has
 Message "0..*" --> "1" Role : has
 ToolParam "0..*" --> "1" ParamType : has
 TraceEvent "0..*" --> "1" EventKind : has
