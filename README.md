@@ -6,7 +6,7 @@ Phần lõi chỉ dùng thư viện chuẩn và `numpy`.
 
 Đồ án môn Phương pháp lập trình hướng đối tượng (Python), HK1 2026–2027, đề tài 8.
 
-**Trạng thái:** đã chốt giao diện giữa các tầng, đang cài đặt các lớp lõi.
+**Trạng thái:** hoàn thành Mốc 1. Bốn tầng LLM, bộ nhớ, tool và agent đã chạy cùng nhau với `FakeLLM`.
 
 ## Cài đặt
 
@@ -15,7 +15,7 @@ Cần Python 3.12 trở lên.
 ```bash
 git clone https://github.com/lnpnguyen417-ai/oop-llm-agent-framework.git
 cd oop-llm-agent-framework
-python3.12 -m venv .venv
+python3.12 -m venv .venv         # Windows: py -3.12 -m venv .venv (hoặc bản mới hơn)
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 ```
@@ -27,6 +27,55 @@ python -m mini_agent
 ```
 
 Hiện lệnh này chỉ in thông báo khởi động. Các lệnh demo sẽ được bổ sung ở Mốc 2.
+
+### Ví dụ: đổi 150 USD sang VND
+
+Lưu đoạn sau thành `vi_du.py` ở thư mục gốc rồi chạy `python vi_du.py`. `FakeLLM` trả lời
+theo kịch bản, còn hai tool là thật.
+
+```python
+from pathlib import Path
+
+from mini_agent.agent.agent import Agent
+from mini_agent.agent.react import ReActStrategy
+from mini_agent.llm.fake import FakeLLM
+from mini_agent.memory.conversation import ConversationMemory
+from mini_agent.tools import CalculatorTool, ExchangeRateTool, ToolRegistry
+from mini_agent.tracing import ListTracer
+
+llm = FakeLLM(
+    [
+        'Action: exchange_rate\nAction Input: {"base": "USD", "quote": "VND"}',
+        'Action: calculator\nAction Input: {"expression": "150 * 25400"}',
+        "Final Answer: 150 USD = 3810000 VND.",
+    ]
+)
+rates = ExchangeRateTool.from_file(Path("data/exchange_rates.json"))
+tracer = ListTracer()
+agent = Agent(
+    name="assistant",
+    llm=llm,
+    memory=ConversationMemory(),
+    registry=ToolRegistry([rates, CalculatorTool()]),
+    strategy=ReActStrategy(),
+    tracer=tracer,
+)
+
+print(agent.run("Đổi 150 USD sang VND."))
+for event in tracer:
+    print(event.step, event.kind, event.name, event.result.splitlines()[0])
+```
+
+Kết quả gồm câu trả lời và vết của từng bước:
+
+```
+150 USD = 3810000 VND.
+1 llm fake Action: exchange_rate
+1 tool exchange_rate 1 USD = 25400 VND
+2 llm fake Action: calculator
+2 tool calculator 3810000
+3 llm fake Final Answer: 150 USD = 3810000 VND.
+```
 
 ## Kiểm tra
 
@@ -43,6 +92,7 @@ Test không cần mạng hay API key.
 ```
 src/mini_agent/   mã nguồn
 tests/            unit test (pytest)
+data/             dữ liệu giả lập cho tool
 docs/             giao diện giữa các tầng, đề xuất
 ```
 
