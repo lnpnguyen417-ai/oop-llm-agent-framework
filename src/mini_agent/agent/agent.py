@@ -37,7 +37,10 @@ class Agent:
         return self._name
 
     def run(self, query: str) -> str:
-        """Answer ``query`` and keep the whole exchange in memory."""
+        """Answer ``query`` and keep the whole exchange in memory.
+
+        If the run fails, the messages produced so far stay in memory.
+        """
         context = RunContext(
             llm=self._llm,
             memory=self._memory,

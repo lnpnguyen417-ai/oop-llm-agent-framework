@@ -8,7 +8,7 @@ from mini_agent.agent.agent import Agent
 from mini_agent.agent.context import RunContext
 from mini_agent.agent.react import ReActStrategy
 from mini_agent.agent.strategy import PlanningStrategy
-from mini_agent.errors import AgentError, MaxStepsExceededError
+from mini_agent.errors import AgentError, MaxStepsExceededError, ScriptExhaustedError
 from mini_agent.llm.fake import FakeLLM
 from mini_agent.messages import Message, Role
 from tests.conftest import AgentFactory
@@ -29,6 +29,7 @@ class RecordingStrategy(PlanningStrategy):
         for content in ("thinking", "done"):
             self.seen.append([m.content for m in context.memory.messages()])
             yield Message(Role.ASSISTANT, content)
+
 
 class ScriptedStrategy(PlanningStrategy):
     """Yield the given messages, whatever the question is."""
@@ -99,6 +100,24 @@ def test_run_requires_an_answer(
     agent = make_agent(FakeLLM([]), ScriptedStrategy(messages))
     with pytest.raises(AgentError, match="ended without an answer"):
         agent.run(QUERY)
+
+
+def test_failed_run_stays_in_memory(
+    make_agent: AgentFactory, context: RunContext
+) -> None:
+    """Verify that the next run can build on the steps that did succeed."""
+    with pytest.raises(ScriptExhaustedError):
+        make_agent(FakeLLM([ACTION]), ReActStrategy()).run(QUERY)
+    failed = [
+        Message(Role.USER, QUERY),
+        Message(Role.ASSISTANT, ACTION),
+        Message(Role.TOOL, "hi", name="echo"),
+    ]
+    assert context.memory.messages() == failed
+
+    llm = FakeLLM(["Final Answer: hi"])
+    assert make_agent(llm, ReActStrategy()).run("Go on.") == "hi"
+    assert llm.calls[0][1:] == [*failed, Message(Role.USER, "Go on.")]
 
 
 @pytest.mark.parametrize("name", ["", "  "], ids=["empty", "blank"])
