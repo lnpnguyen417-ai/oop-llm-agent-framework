@@ -277,6 +277,7 @@ class Agent:
   - Nơi gọi phải `memory.add` tin vừa nhận **trước khi** lấy tin tiếp theo. Chiến lược đọc lại
     `context.memory.messages()` ở mỗi bước nên luôn thấy lịch sử mới nhất.
   - Tin cuối cùng là `ASSISTANT` chứa câu trả lời; `Agent.run` trả về `content` của tin đó.
+    Không có tin nào, hoặc tin cuối không phải `ASSISTANT`, thì `Agent.run` báo `AgentError`.
   - Câu hỏi đã có sẵn trong memory khi `iter_steps` bắt đầu.
 - **Giữ câu hỏi trong prompt:** `Agent.run(query)` đặt câu hỏi vào `RunContext.query`. Khi dựng prompt,
   nếu `context.memory.messages()` không còn `Message(Role.USER, context.query)` (ví dụ đã bị
@@ -302,6 +303,9 @@ Xử lý lỗi trong vòng lặp:
 | `ToolError` (cả lớp con) | `ToolStep` | Yield `Message(Role.TOOL, thông_báo_lỗi, name=tool_name)` rồi chạy tiếp để LLM tự sửa |
 | `ParseError` | Chiến lược | Yield `Message(Role.ASSISTANT, văn_bản)` và `Message(Role.USER, thông_báo_lỗi)` rồi chạy tiếp; không dùng `TOOL` vì không có tên tool |
 | `LLMError` | Không bắt | `TraceSpan` ghi vết, lỗi báo ra ngoài và dừng vòng lặp |
+
+Khi `run` dừng vì lỗi, các tin đã ghi **vẫn ở lại** trong memory: lần `run` sau dùng lại được kết quả tool đã có,
+và người dùng đọc được agent dừng ở đâu. Muốn bắt đầu lại từ đầu thì gọi `memory.clear()`.
 
 Mốc 2:
 - **Bộ nhớ dài hạn:** constructor của `Agent` thêm `long_term: LongTermMemory | None = None`, và
