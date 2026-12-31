@@ -8,6 +8,7 @@ from typing import Any
 from mini_agent.agent.steps import AgentStep, FinalStep, ToolStep
 from mini_agent.errors import ParseError
 from mini_agent.messages import ToolCall
+from mini_agent.mixins import ReprMixin
 
 ACTION = "Action"
 ACTION_INPUT = "Action Input"
@@ -16,7 +17,7 @@ FINAL_ANSWER = "Final Answer"
 _KEYWORD = re.compile(r"^(Thought|Action|Action Input|Final Answer):", re.MULTILINE)
 
 
-class ReActParser:
+class ReActParser(ReprMixin):
     """Parse replies that hold either one tool call or one final answer.
 
     Error messages are sent back to the LLM, so they say how to fix the reply.
