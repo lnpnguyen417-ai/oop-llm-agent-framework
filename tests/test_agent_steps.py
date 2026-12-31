@@ -38,6 +38,13 @@ def test_agent_step_is_abstract() -> None:
         AgentStep()  # type: ignore[abstract]
 
 
+def test_steps_show_what_they_hold(tool_step: ToolStep) -> None:
+    """Verify that a step can be read while debugging."""
+    assert repr(FinalStep("5")) == "FinalStep(answer='5')"
+    assert repr(tool_step).startswith("ToolStep(text='Action: echo")
+    assert "tool_name='echo'" in repr(tool_step)
+
+
 def test_step_is_not_final_by_default() -> None:
     """Verify that subclasses keep the loop running unless they opt out."""
     assert not SilentStep().is_final
