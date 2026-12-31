@@ -280,7 +280,8 @@ class Agent:
   - Câu hỏi đã có sẵn trong memory khi `iter_steps` bắt đầu.
 - **Giữ câu hỏi trong prompt:** `Agent.run(query)` đặt câu hỏi vào `RunContext.query`. Khi dựng prompt,
   nếu `context.memory.messages()` không còn `Message(Role.USER, context.query)` (ví dụ đã bị
-  `WindowMemory` cắt), chiến lược chèn lại tin này ngay sau system prompt.
+  `WindowMemory` cắt), chiến lược chèn lại tin này ngay sau system prompt,
+  hoặc sau tin `SYSTEM` đầu của memory nếu có.
   - Chỉ chèn vào danh sách gửi cho LLM, **không** ghi vào memory.
   - Không để `WindowMemory` tự ghim tin `USER` mới nhất, vì thông báo `ParseError` cũng là tin `USER`
     nên memory không phân biệt được đâu là câu hỏi.
@@ -342,7 +343,7 @@ Mỗi bước trong `ReActStrategy.iter_steps(context)`:
 ```
 Chiến lược (ĐH)                     LLM (KĐ)      Tools (PN)      Memory (KĐ)
   msgs = [system_prompt, *memory.messages()] ───────────────────────▶
-         (chèn lại câu hỏi sau system_prompt nếu đã bị cắt)
+         (chèn lại câu hỏi sau các tin SYSTEM đầu nếu đã bị cắt)
   text = llm.generate(msgs) ────────▶                (trong TraceSpan)
   step = parser.parse(text)     → AgentStep
   yield từng Message của step.run(context, số_bước)

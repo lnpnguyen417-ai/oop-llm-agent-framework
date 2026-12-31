@@ -128,6 +128,16 @@ def test_lost_question_is_put_back(context: RunContext, llm: FakeLLM) -> None:
     assert question not in context.memory.messages()
 
 
+def test_question_is_put_back_after_the_system_message(
+    context: RunContext, llm: FakeLLM
+) -> None:
+    """Verify that a system message kept by the memory stays ahead of the question."""
+    rules = Message(Role.SYSTEM, "Be brief.")
+    context = replace(context, memory=WindowMemory(2, [rules]))
+    run(ReActStrategy(), context)
+    assert llm.calls[1][1:3] == [rules, Message(Role.USER, context.query)]
+
+
 def test_calls_are_traced_in_order(context: RunContext, tracer: ListTracer) -> None:
     """Verify that a tool call shares the step of the LLM call that asked for it."""
     run(ReActStrategy(), context)
