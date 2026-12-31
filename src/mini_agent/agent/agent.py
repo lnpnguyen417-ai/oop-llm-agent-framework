@@ -2,6 +2,7 @@
 
 from mini_agent.agent.context import RunContext
 from mini_agent.agent.strategy import PlanningStrategy
+from mini_agent.errors import AgentError
 from mini_agent.llm.base import LLM
 from mini_agent.memory.base import Memory
 from mini_agent.messages import Message, Role
@@ -45,13 +46,15 @@ class Agent:
             query=query,
         )
         self._memory.add(Message(Role.USER, query))
-        answer = ""
+        last: Message | None = None
         for message in self._strategy.iter_steps(context):
             # Save before asking for the next message: the strategy reads the
             # memory again at every step.
             self._memory.add(message)
-            answer = message.content
-        return answer
+            last = message
+        if last is None or last.role != Role.ASSISTANT:
+            raise AgentError(f"{self._strategy!r} ended without an answer")
+        return last.content
 
     def __str__(self) -> str:
         return f"Agent {self._name} ({self._llm.model_name})"
