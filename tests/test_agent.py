@@ -4,6 +4,7 @@ from collections.abc import Iterator
 
 import pytest
 
+from mini_agent.agent.agent import Agent
 from mini_agent.agent.context import RunContext
 from mini_agent.agent.react import ReActStrategy
 from mini_agent.agent.strategy import PlanningStrategy
@@ -75,6 +76,19 @@ def test_run_lets_errors_out(make_agent: AgentFactory) -> None:
     agent = make_agent(FakeLLM([ACTION]), ReActStrategy(max_steps=1))
     with pytest.raises(MaxStepsExceededError):
         agent.run(QUERY)
+
+@pytest.mark.parametrize("name", ["", "  "], ids=["empty", "blank"])
+def test_name_must_not_be_empty(context: RunContext, name: str) -> None:
+    """Verify that every agent can be told apart by its name."""
+    with pytest.raises(ValueError, match="must not be empty"):
+        Agent(
+            name=name,
+            llm=context.llm,
+            memory=context.memory,
+            registry=context.registry,
+            strategy=ReActStrategy(),
+            tracer=context.tracer,
+        )
 
 
 def test_str_and_repr(make_agent: AgentFactory) -> None:

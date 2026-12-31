@@ -21,6 +21,8 @@ class Agent:
         strategy: PlanningStrategy,
         tracer: Tracer,
     ) -> None:
+        if not name.strip():
+            raise ValueError("agent name must not be empty")
         self._name = name
         self._llm = llm
         self._memory = memory
