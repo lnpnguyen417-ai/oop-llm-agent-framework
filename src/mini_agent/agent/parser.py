@@ -32,6 +32,8 @@ class ReActParser:
             return FinalStep(self._require(sections, FINAL_ANSWER))
         if wants_tool:
             name = self._require(sections, ACTION)
+            if len(name.splitlines()) > 1:
+                raise ParseError(f"'{ACTION}:' must be one tool name on one line")
             args = self._parse_args(self._require(sections, ACTION_INPUT))
             return ToolStep(text, ToolCall(name, args))
         raise ParseError(f"start a line with '{ACTION}:' or '{FINAL_ANSWER}:'")

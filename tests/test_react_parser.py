@@ -72,6 +72,7 @@ def test_action(
         ("Action: echo\nAction Input: {}\nObservation: hi", "not valid JSON"),
         ("Action: echo\nAction Input: " + "[" * 100_000, "nested too deeply"),
         ("Action: echo\nAction Input: " + "9" * 5_000, "not valid JSON"),
+        ("Action: echo\nplease\nAction Input: {}", "on one line"),
     ],
     ids=[
         "empty_reply",
@@ -88,6 +89,7 @@ def test_action(
         "invented_result",
         "deeply_nested_json",
         "huge_number",
+        "action_on_two_lines",
     ],
 )
 def test_malformed_reply(parser: ReActParser, text: str, error: str) -> None:
