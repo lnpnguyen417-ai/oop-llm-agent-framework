@@ -83,4 +83,4 @@ def test_str_and_repr(make_agent: AgentFactory) -> None:
     assert agent.name == "helper"
     assert str(agent) == "Agent helper (fake)"
     assert repr(agent).startswith("Agent(name='helper', llm=FakeLLM(")
-    assert "max_steps=3" in repr(agent)
+    assert "strategy=ReActStrategy(max_steps=3, parser=ReActParser())" in repr(agent)

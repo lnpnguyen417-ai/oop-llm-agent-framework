@@ -147,7 +147,7 @@ AgentError
   `to_dict()` và `from_dict()` là abstract để mypy kiểm tra được; lớp dùng mixin phải cài đặt. KĐ viết, dùng cho `Message`;
   PN dùng lại cho `TraceEvent`. Mốc 2 thêm `save(path)` và `@classmethod load(path)`.
 - `ReprMixin`: sinh `__repr__` từ các thuộc tính; dùng cho `FakeLLM`, `ConversationMemory`,
-  `BaseTool`, `PlanningStrategy` và `ListTracer`.
+  `BaseTool`, `PlanningStrategy`, `AgentStep`, `ReActParser` và `ListTracer`.
 
 ## 7. `Tracer` (`tracing.py`)
 
