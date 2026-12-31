@@ -60,7 +60,9 @@ class ReActParser:
         """Decode the tool arguments, which must be a JSON object."""
         try:
             args = json.loads(raw)
-        except json.JSONDecodeError as exc:
+        except RecursionError as exc:
+            raise ParseError(f"{ACTION_INPUT} is nested too deeply") from exc
+        except ValueError as exc:
             raise ParseError(f"{ACTION_INPUT} is not valid JSON: {exc}") from exc
         if not isinstance(args, dict):
             raise ParseError(f"{ACTION_INPUT} must be a JSON object like {{}}")
