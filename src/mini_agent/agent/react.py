@@ -7,7 +7,6 @@ from mini_agent.agent.parser import ACTION, ACTION_INPUT, FINAL_ANSWER, ReActPar
 from mini_agent.agent.strategy import PlanningStrategy
 from mini_agent.errors import MaxStepsExceededError, ParseError
 from mini_agent.messages import Message, Role
-from mini_agent.tracing import EventKind, TraceSpan
 
 
 def _instructions(tools: str) -> str:
@@ -48,8 +47,9 @@ class ReActStrategy(PlanningStrategy):
 
     def iter_steps(self, context: RunContext) -> Iterator[Message]:
         """Yield the messages of each step until the answer is found."""
+        instructions = _instructions(self._describe_tools(context))
         for number in range(1, self._max_steps + 1):
-            text = self._ask_llm(context, number)
+            text = self._ask_llm(context, number, instructions)
             try:
                 step = self._parser.parse(text)
             except ParseError as exc:
@@ -60,23 +60,3 @@ class ReActStrategy(PlanningStrategy):
             if step.is_final:
                 return
         raise MaxStepsExceededError(f"no final answer after {self._max_steps} step(s)")
-
-    def _ask_llm(self, context: RunContext, number: int) -> str:
-        """Return the LLM's next reply and record the call."""
-        prompt = self._build_prompt(context)
-        name = context.llm.model_name
-        with TraceSpan(context.tracer, number, EventKind.LLM, name, {}) as span:
-            text = context.llm.generate(prompt)
-            span.set_result(text)
-        return text
-
-    def _build_prompt(self, context: RunContext) -> list[Message]:
-        """Put the instructions, and the question if it was lost, before the history."""
-        tools = "\n".join(f"- {line}" for line in context.registry.describe_all())
-        system = Message(Role.SYSTEM, _instructions(tools or "(none)"))
-        question = Message(Role.USER, context.query)
-        history = context.memory.messages()
-        if question not in history:
-            has_system = bool(history) and history[0].role == Role.SYSTEM
-            history.insert(1 if has_system else 0, question)
-        return [system, *history]

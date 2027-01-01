@@ -339,7 +339,13 @@ Mốc 2:
     agent dùng lại.
 - **Đa agent:** `AgentTool` kế thừa `BaseTool` và bọc một `Agent` (Adapter). Agent điều phối là một
   `Agent` bình thường có các `AgentTool` trong registry, nên không cần lớp con riêng.
-- **`PlanAndExecuteStrategy`:** có `PlanParser` riêng và giao từng bước cho một `PlanningStrategy` khác.
+- **`PlanAndExecuteStrategy(executor: PlanningStrategy)`:** có `PlanParser` riêng và giao từng bước cho `executor`.
+  - Yield bản kế hoạch (`ASSISTANT`). Kế hoạch sai định dạng thì gửi lỗi lại như `ParseError` ở trên, tối đa 3 lần,
+    quá thì báo `MaxStepsExceededError`.
+  - Mỗi bước con được yield thành một tin `USER` để `Agent` ghi vào memory, rồi gọi
+    `executor.iter_steps(replace(context, query=bước_con))`. Nhờ vậy câu hỏi luôn có sẵn trong memory như hợp đồng ở trên.
+  - Hết các bước thì yield thêm một tin `USER` nhắc lại câu hỏi gốc, để tin cuối cùng là câu trả lời cho người dùng.
+  - Số bước trong vết đếm lại từ 1 cho mỗi bước con.
 
 ## Luồng một bước
 
