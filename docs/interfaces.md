@@ -19,6 +19,7 @@ src/mini_agent/
   tracing.py       # PN: Tracer (Protocol), TraceEvent, TraceSpan, ListTracer, NullTracer, CallbackTracer
   agent/           # ĐH: Agent, RunContext, PlanningStrategy (ABC), ReActStrategy, ReActParser,
                    #     AgentStep (ABC), ToolStep, FinalStep,
+                   #     PlanParser, PlanAndExecuteStrategy (Mốc 2),
                    #     AgentTool, RememberTool (Mốc 2)
 ```
 
@@ -73,6 +74,15 @@ Quy ước:
 - Từ khóa viết đúng như trên, mỗi từ khóa ở đầu một dòng; `Thought` có thể bỏ qua.
 - `Action Input` là một object JSON trên một dòng; không cần tham số thì ghi `{}`.
 - Văn bản sai định dạng thì bộ phân tích báo `ParseError`; cách xử lý ở mục 9.
+
+Khi lập kế hoạch (Mốc 2), LLM trả về danh sách bước, mỗi bước một dòng có đánh số:
+```
+Plan:
+1. Lấy tỷ giá USD/VND
+2. Nhân tỷ giá với 150
+```
+`PlanParser.parse(text)` trả về `list[str]` theo thứ tự, không kèm số. Thiếu `Plan:`, không có bước nào
+hoặc có dòng không đánh số thì báo `ParseError`.
 
 ## 3. `ToolCall` (`messages.py`)
 
